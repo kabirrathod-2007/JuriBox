@@ -94,6 +94,10 @@ public class ConflictChecker {
                                    int maxDailySlots) throws SchedulingConflictException {
         int endSlot = startSlot + duration - 1;
 
+        if (java.time.LocalDate.parse(date).getDayOfWeek() == java.time.DayOfWeek.SUNDAY) {
+            throw new SchedulingConflictException("Court Holiday: Cannot schedule hearing on " + date + " (Sunday).");
+        }
+
         if (startSlot < 1 || endSlot > maxDailySlots) {
             throw new SchedulingConflictException(String.format(
                     "Requested slot range (%d - %d) is outside court hours (1 to %d).", startSlot, endSlot, maxDailySlots));
@@ -110,6 +114,22 @@ public class ConflictChecker {
             throw new SchedulingConflictException(String.format(
                     "Case %s requires a high-security courtroom, but %s (%s) is standard security.",
                     c.getCaseId(), courtroom.getCourtroomId(), courtroom.getRoomName()));
+        }
+
+        if (c.requiresHigherBench() && !courtroom.isHigherBench()) {
+            throw new SchedulingConflictException(String.format(
+                    "Monetary/Subject-Matter Jurisdiction: Case %s requires a Designated Higher Bench, but %s (%s) is a local court.",
+                    c.getCaseId(), courtroom.getCourtroomId(), courtroom.getRoomName()));
+        }
+
+        String caseZone = c.getJurisdictionZone();
+        String roomZone = courtroom.getJurisdictionZone();
+        if (caseZone != null && !caseZone.equalsIgnoreCase("ANY")
+                && roomZone != null && !roomZone.equalsIgnoreCase("ANY")
+                && !caseZone.equalsIgnoreCase(roomZone)) {
+            throw new SchedulingConflictException(String.format(
+                    "Territorial Jurisdiction Mismatch: Case %s belongs to '%s' zone, but %s serves '%s'.",
+                    c.getCaseId(), caseZone, courtroom.getRoomName(), roomZone));
         }
 
         Set<Integer> judgeWorking = judge.getAvailableSlotsForDate(date);
