@@ -41,11 +41,11 @@ public class Scheduler {
         }
         if (pendingCases.isEmpty()) return newlyScheduled;
 
-        // 2. Sort by Priority, Urgency Score (Polymorphism), and Duration
+        // 2. Sort by Dynamic Urgency Score (Polymorphism + Human Liberty), Priority Tier, SJF Duration, and ID
         Comparator<Case> priorityComparator = Comparator
-                .comparing((Case c) -> c.getPriority().getWeight(), Comparator.reverseOrder())
-                .thenComparing(Case::calculateUrgencyScore, Comparator.reverseOrder())
-                .thenComparing(Case::getDurationSlots)
+                .comparingDouble(Case::calculateUrgencyScore).reversed()
+                .thenComparing((Case c) -> c.getPriority().getWeight(), Comparator.reverseOrder())
+                .thenComparingInt(Case::getDurationSlots)
                 .thenComparing(Case::getCaseId);
         pendingCases.sort(priorityComparator);
 
@@ -57,6 +57,8 @@ public class Scheduler {
                     eligibleJudges.add(j);
                 }
             }
+            // Balance workload fairly across judges with the same specialization
+            eligibleJudges.sort(Comparator.comparingInt(Judge::getTotalBookedSlotsCount));
 
             List<Courtroom> eligibleRooms = new ArrayList<>();
             String caseZone = caseObj.getJurisdictionZone();

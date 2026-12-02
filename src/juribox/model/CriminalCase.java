@@ -43,10 +43,10 @@ public class CriminalCase extends Case {
     public double calculateUrgencyScore() {
         double score = getPriority().getWeight();
         if (inCustody) {
-            score += 0.8;
+            score += 1.2; // Article 21: Human liberty / undertrial priority
         }
         if (violentOffense) {
-            score += 0.4;
+            score += 0.5;
         }
         return score;
     }

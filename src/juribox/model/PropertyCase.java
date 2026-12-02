@@ -44,7 +44,7 @@ public class PropertyCase extends Case {
     public double calculateUrgencyScore() {
         double score = getPriority().getWeight();
         if (injunctionRequested) {
-            score += 0.6;
+            score += 0.8; // Emergency stay / demolition injunction priority
         }
         return score;
     }

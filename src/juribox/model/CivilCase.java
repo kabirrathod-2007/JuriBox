@@ -42,11 +42,13 @@ public class CivilCase extends Case {
     @Override
     public double calculateUrgencyScore() {
         double score = getPriority().getWeight();
-        if (disputeAmount > 100_000) {
+        if (requiresHigherBench()) {
+            score += 0.6;
+        } else if (disputeAmount > 100_000) {
             score += 0.3;
         }
         if (mediationAttempted) {
-            score += 0.2;
+            score += 0.25;
         }
         return score;
     }
