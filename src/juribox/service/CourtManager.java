@@ -49,9 +49,13 @@ public class CourtManager {
         this.databaseManager = new DatabaseManager(dataDirectory);
         this.courtSimulation = new CourtSimulation();
 
-        this.courtDates.add("2026-11-10");
-        this.courtDates.add("2026-11-11");
-        this.courtDates.add("2026-11-12");
+        java.time.LocalDate candidate = java.time.LocalDate.now().plusDays(1);
+        while (this.courtDates.size() < 3) {
+            if (candidate.getDayOfWeek() != java.time.DayOfWeek.SUNDAY) {
+                this.courtDates.add(candidate.toString());
+            }
+            candidate = candidate.plusDays(1);
+        }
     }
 
     // --- Case Management ---
@@ -140,7 +144,86 @@ public class CourtManager {
     // --- Scheduling Operations ---
 
     public List<Schedule> schedulePendingCases() {
-        return scheduler.schedulePendingCases(cases, judgeMap, courtroomMap, schedules, courtDates, MAX_DAILY_SLOTS);
+        List<Schedule> totalNewlyScheduled = new ArrayList<>(
+                scheduler.schedulePendingCases(cases, judgeMap, courtroomMap, schedules, courtDates, MAX_DAILY_SLOTS)
+        );
+
+        // Auto-extend to next working days (excluding Sundays) if pending cases have eligible resources
+        int overflowDaysAdded = 0;
+        while (overflowDaysAdded < 14 && hasSchedulablePendingCase()) {
+            extendNextWorkingDate();
+            overflowDaysAdded++;
+            List<Schedule> batch = scheduler.schedulePendingCases(
+                    cases, judgeMap, courtroomMap, schedules, courtDates, MAX_DAILY_SLOTS
+            );
+            if (batch.isEmpty()) {
+                break;
+            }
+            totalNewlyScheduled.addAll(batch);
+        }
+        return totalNewlyScheduled;
+    }
+
+    private boolean hasSchedulablePendingCase() {
+        for (Case c : cases) {
+            if (c.getStatus() == CaseStatus.PENDING && diagnoseUnscheduledCase(c) == null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void extendNextWorkingDate() {
+        java.time.LocalDate next = courtDates.isEmpty()
+                ? java.time.LocalDate.now().plusDays(1)
+                : java.time.LocalDate.parse(courtDates.get(courtDates.size() - 1)).plusDays(1);
+        while (next.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) {
+            next = next.plusDays(1);
+        }
+        addCourtDate(next.toString());
+    }
+
+    /**
+     * Checks structural eligibility for a pending case; returns null if eligible resources exist,
+     * or a clear diagnostic reason explaining why the case cannot be scheduled.
+     */
+    public String diagnoseUnscheduledCase(Case c) {
+        if (c.getDurationSlots() > MAX_DAILY_SLOTS) {
+            return "Duration (" + c.getDurationSlots() + " slots) exceeds max daily court hours (" + MAX_DAILY_SLOTS + ").";
+        }
+        boolean hasJudge = false;
+        for (Judge j : judgeMap.values()) {
+            if (j.getSpecialization() == c.getRequiredSpecialization()) {
+                hasJudge = true;
+                break;
+            }
+        }
+        if (!hasJudge) {
+            return "No Judge registered with " + c.getRequiredSpecialization().getDisplayName() + " specialization.";
+        }
+        boolean hasRoom = false;
+        for (Courtroom cr : courtroomMap.values()) {
+            boolean secOk = !c.requiresHighSecurity() || cr.isHighSecurity();
+            boolean benchOk = !c.requiresHigherBench() || cr.isHigherBench();
+            String cZone = c.getJurisdictionZone();
+            boolean zoneOk = (cZone == null || cZone.equalsIgnoreCase("ANY")
+                    || cr.getJurisdictionZone().equalsIgnoreCase("ANY")
+                    || cr.getJurisdictionZone().equalsIgnoreCase(cZone));
+            if (secOk && benchOk && zoneOk) {
+                hasRoom = true;
+                break;
+            }
+        }
+        if (!hasRoom) {
+            List<String> reqs = new ArrayList<>();
+            if (c.requiresHighSecurity()) reqs.add("High Security");
+            if (c.requiresHigherBench()) reqs.add("Designated Higher Bench");
+            if (c.getJurisdictionZone() != null && !c.getJurisdictionZone().equalsIgnoreCase("ANY")) {
+                reqs.add("Zone '" + c.getJurisdictionZone() + "'");
+            }
+            return "No Courtroom satisfies constraints: " + String.join(", ", reqs) + ".";
+        }
+        return null;
     }
 
     public Schedule rescheduleCase(String caseId, String newDate, int newStartSlot,
@@ -412,6 +495,7 @@ public class CourtManager {
                 cr.setDefaultAvailability(d, MAX_DAILY_SLOTS);
         }
         for (Schedule s : databaseManager.loadSchedules()) {
+            addCourtDate(s.getDate());
             schedules.add(s);
             Judge j = judgeMap.get(s.getJudgeId());
             if (j != null)
@@ -430,9 +514,9 @@ public class CourtManager {
             addJudge(new Judge("J02", "Hon. Justice Vance", CaseType.CRIMINAL));
             addJudge(new Judge("J03", "Hon. Justice Thorne", CaseType.PROPERTY));
 
-            addCourtroom(new Courtroom("CR01", "Tis Hazari Courtroom 1 (Civil)", false));
-            addCourtroom(new Courtroom("CR02", "Patiala House High-Security Hall", true));
-            addCourtroom(new Courtroom("CR03", "Saket District Annex Bench", false));
+            addCourtroom(new Courtroom("CR01", "Tis Hazari Courtroom 1 (Civil)", false, "Central", false));
+            addCourtroom(new Courtroom("CR02", "Patiala House High-Security Hall", true, "Central", true));
+            addCourtroom(new Courtroom("CR03", "Saket District Annex Bench", false, "South", true));
 
             addCase(new CivilCase("C101", "Mehta Textiles vs Kapoor Exports", Priority.MEDIUM, 1, 150_000, true));
             addCase(new CivilCase("C102", "NCDRC Consumer Refund Claim", Priority.LOW, 1, 8_500, false));
@@ -444,8 +528,43 @@ public class CourtManager {
         }
     }
 
+    public void addCourtDate(String date) {
+        if (date == null || date.trim().isEmpty()) {
+            throw new IllegalArgumentException("Hearing date cannot be null or empty.");
+        }
+        String cleanDate = date.trim();
+        java.time.LocalDate parsed = java.time.LocalDate.parse(cleanDate); // Validates strict YYYY-MM-DD format
+        if (parsed.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) {
+            throw new IllegalArgumentException("Court Holiday: Cannot schedule on " + cleanDate + " (Sunday).");
+        }
+
+        if (!courtDates.contains(cleanDate)) {
+            courtDates.add(cleanDate);
+            Collections.sort(courtDates);
+        }
+        for (Judge j : judgeMap.values()) {
+            if (j.getAvailableSlotsForDate(cleanDate).isEmpty()) {
+                j.setDefaultAvailability(cleanDate, MAX_DAILY_SLOTS);
+            }
+        }
+        for (Courtroom cr : courtroomMap.values()) {
+            if (cr.getAvailableSlotsForDate(cleanDate).isEmpty()) {
+                cr.setDefaultAvailability(cleanDate, MAX_DAILY_SLOTS);
+            }
+        }
+    }
+
     public List<String> getCourtDates() {
         return Collections.unmodifiableList(courtDates);
+    }
+
+    public Schedule getScheduleForCase(String caseId) {
+        for (Schedule s : schedules) {
+            if (s.getCaseId().equalsIgnoreCase(caseId)) {
+                return s;
+            }
+        }
+        return null;
     }
 
     public int[] getDatabaseMenuCounts() {
