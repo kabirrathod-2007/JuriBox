@@ -55,5 +55,10 @@ public class CivilCase extends Case {
     public boolean requiresHighSecurity() {
         return false;
     }
+
+    @Override
+    public boolean requiresHigherBench() {
+        return disputeAmount >= 500_000.0;
+    }
 }
 

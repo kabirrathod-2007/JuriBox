@@ -17,6 +17,8 @@ public abstract class Case {
     private CaseType requiredSpecialization;
     private CaseStatus status;
     private String assignedScheduleId;
+    private String jurisdictionZone;
+    private String preferredDate;
 
     public Case(String caseId, String title, CaseType caseType, Priority priority,
                 int durationSlots, CaseType requiredSpecialization) {
@@ -37,6 +39,8 @@ public abstract class Case {
         this.requiredSpecialization = (requiredSpecialization != null) ? requiredSpecialization : caseType;
         this.status = CaseStatus.PENDING;
         this.assignedScheduleId = null;
+        this.jurisdictionZone = "ANY";
+        this.preferredDate = null;
     }
 
     //  [Kabir - 10 Nov 2026] Abstract methods to be implemented by subclasses (Polymorphism) 
@@ -46,6 +50,10 @@ public abstract class Case {
     public abstract double calculateUrgencyScore();
 
     public abstract boolean requiresHighSecurity();
+
+    public boolean requiresHigherBench() {
+        return false;
+    }
 
     public String getCaseId() {
         return caseId;
@@ -110,6 +118,24 @@ public abstract class Case {
 
     public void setAssignedScheduleId(String assignedScheduleId) {
         this.assignedScheduleId = assignedScheduleId;
+    }
+
+    public String getJurisdictionZone() {
+        return jurisdictionZone;
+    }
+
+    public void setJurisdictionZone(String jurisdictionZone) {
+        this.jurisdictionZone = (jurisdictionZone != null && !jurisdictionZone.trim().isEmpty())
+                ? jurisdictionZone.trim() : "ANY";
+    }
+
+    public String getPreferredDate() {
+        return preferredDate;
+    }
+
+    public void setPreferredDate(String preferredDate) {
+        this.preferredDate = (preferredDate != null && !preferredDate.trim().isEmpty())
+                ? preferredDate.trim() : null;
     }
 
     public boolean isUrgent() {

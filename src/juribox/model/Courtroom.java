@@ -10,6 +10,8 @@ public class Courtroom {
     private String courtroomId;
     private String roomName;
     private boolean highSecurity;
+    private String jurisdictionZone;
+    private boolean higherBench;
     // Map: Date (YYYY-MM-DD) -> Set of available time slots
     private Map<String, Set<Integer>> availableSlots;
     // Map: Date -> Set of booked time slots
@@ -18,6 +20,11 @@ public class Courtroom {
     private List<String> assignedScheduleIds;
 
     public Courtroom(String courtroomId, String roomName, boolean highSecurity) {
+        this(courtroomId, roomName, highSecurity, "Central", false);
+    }
+
+    public Courtroom(String courtroomId, String roomName, boolean highSecurity,
+                     String jurisdictionZone, boolean higherBench) {
         if (courtroomId == null || courtroomId.trim().isEmpty()) {
             throw new IllegalArgumentException("Courtroom ID cannot be null or empty.");
         }
@@ -27,6 +34,9 @@ public class Courtroom {
         this.courtroomId = courtroomId.trim().toUpperCase();
         this.roomName = roomName.trim();
         this.highSecurity = highSecurity;
+        this.jurisdictionZone = (jurisdictionZone != null && !jurisdictionZone.trim().isEmpty())
+                ? jurisdictionZone.trim() : "Central";
+        this.higherBench = higherBench;
         this.availableSlots = new HashMap<>();
         this.bookedSlots = new HashMap<>();
         this.assignedScheduleIds = new ArrayList<>();
@@ -52,6 +62,24 @@ public class Courtroom {
 
     public void setHighSecurity(boolean highSecurity) {
         this.highSecurity = highSecurity;
+    }
+
+    public String getJurisdictionZone() {
+        return jurisdictionZone;
+    }
+
+    public void setJurisdictionZone(String jurisdictionZone) {
+        if (jurisdictionZone != null && !jurisdictionZone.trim().isEmpty()) {
+            this.jurisdictionZone = jurisdictionZone.trim();
+        }
+    }
+
+    public boolean isHigherBench() {
+        return higherBench;
+    }
+
+    public void setHigherBench(boolean higherBench) {
+        this.higherBench = higherBench;
     }
 
     public List<String> getAssignedScheduleIds() {
