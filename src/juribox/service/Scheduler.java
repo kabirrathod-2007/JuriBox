@@ -59,14 +59,35 @@ public class Scheduler {
             }
 
             List<Courtroom> eligibleRooms = new ArrayList<>();
+            String caseZone = caseObj.getJurisdictionZone();
             for (Courtroom cr : courtroomMap.values()) {
-                if (!caseObj.requiresHighSecurity() || cr.isHighSecurity()) {
+                boolean secOk = !caseObj.requiresHighSecurity() || cr.isHighSecurity();
+                boolean benchOk = !caseObj.requiresHigherBench() || cr.isHigherBench();
+                boolean zoneOk = (caseZone == null || caseZone.equalsIgnoreCase("ANY")
+                        || cr.getJurisdictionZone().equalsIgnoreCase("ANY")
+                        || cr.getJurisdictionZone().equalsIgnoreCase(caseZone));
+                if (secOk && benchOk && zoneOk) {
                     eligibleRooms.add(cr);
+                }
+            }
+            // Prefer exact territorial/bench match first, then balance workload (fewest booked slots)
+            eligibleRooms.sort(Comparator
+                    .comparing((Courtroom cr) -> (caseZone != null && cr.getJurisdictionZone().equalsIgnoreCase(caseZone)) ? 0 : 1)
+                    .thenComparingInt(Courtroom::getTotalBookedSlotsCount));
+
+            // Optimize date order: try case's preferred hearing date first, then remaining courtDates
+            List<String> datesToTry = new ArrayList<>();
+            if (caseObj.getPreferredDate() != null && !caseObj.getPreferredDate().isEmpty()) {
+                datesToTry.add(caseObj.getPreferredDate());
+            }
+            for (String d : courtDates) {
+                if (!datesToTry.contains(d)) {
+                    datesToTry.add(d);
                 }
             }
 
             dateLoop:
-            for (String date : courtDates) {
+            for (String date : datesToTry) {
                 for (Judge judge : eligibleJudges) {
                     for (Courtroom room : eligibleRooms) {
                         int duration = caseObj.getDurationSlots();
