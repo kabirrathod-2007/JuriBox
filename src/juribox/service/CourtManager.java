@@ -518,12 +518,25 @@ public class CourtManager {
             addCourtroom(new Courtroom("CR02", "Patiala House High-Security Hall", true, "Central", true));
             addCourtroom(new Courtroom("CR03", "Saket District Annex Bench", false, "South", true));
 
-            addCase(new CivilCase("C101", "Mehta Textiles vs Kapoor Exports", Priority.MEDIUM, 1, 150_000, true));
-            addCase(new CivilCase("C102", "NCDRC Consumer Refund Claim", Priority.LOW, 1, 8_500, false));
-            addCase(new CriminalCase("C103", "State of Delhi vs Vikram Rathore", Priority.HIGH, 2, true, true));
-            addCase(new CriminalCase("C104", "CBI vs Corporate Fraud Case", Priority.MEDIUM, 1, false, false));
-            addCase(new PropertyCase("C105", "DDA Demolition Stay Petition", Priority.HIGH, 1, "Dwarka Sector 12", true));
-            addCase(new PropertyCase("C106", "Ancestral Haveli Partition Suit", Priority.LOW, 2, "Jaipur Civil Lines", false));
+            Case c101 = new CivilCase("C101", "Mehta Textiles vs Kapoor Exports", Priority.MEDIUM, 1, 150_000, true);
+            c101.setJurisdictionZone("Central");
+            Case c102 = new CivilCase("C102", "NCDRC Consumer Refund Claim", Priority.LOW, 1, 8_500, false);
+            c102.setJurisdictionZone("South");
+            Case c103 = new CriminalCase("C103", "State of Delhi vs Vikram Rathore", Priority.HIGH, 2, true, true);
+            c103.setJurisdictionZone("Central");
+            Case c104 = new CriminalCase("C104", "CBI vs Corporate Fraud Case", Priority.MEDIUM, 1, false, false);
+            c104.setJurisdictionZone("Central");
+            Case c105 = new PropertyCase("C105", "DDA Demolition Stay Petition", Priority.HIGH, 1, "Dwarka Sector 12", true);
+            c105.setJurisdictionZone("South");
+            Case c106 = new PropertyCase("C106", "Ancestral Haveli Partition Suit", Priority.LOW, 2, "Jaipur Civil Lines", false);
+            c106.setJurisdictionZone("Central");
+
+            addCase(c101);
+            addCase(c102);
+            addCase(c103);
+            addCase(c104);
+            addCase(c105);
+            addCase(c106);
         } catch (DuplicateEntityException ignored) {
         }
     }

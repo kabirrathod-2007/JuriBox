@@ -167,13 +167,16 @@ public class Main {
     }
 
     private static void handleViewCases() {
-        System.out.println("\n" + B + BC + ">> ALL REGISTERED CASES" + R);
-        List<Case> cases = courtManager.getAllCases();
+        System.out.println("\n" + B + BC + ">> ALL REGISTERED CASES (Ranked by Priority & Urgency)" + R);
+        List<Case> cases = new ArrayList<>(courtManager.getAllCases());
         if (cases.isEmpty()) { System.out.println(D + "No cases registered." + R); return; }
-        String line = C + "+--------+----------------------------+----------+----------+-------+-------------+---------------+------------+----------------+" + R;
+        cases.sort(Comparator.comparingDouble(Case::calculateUrgencyScore).reversed()
+                .thenComparing((Case c) -> c.getPriority().getWeight(), Comparator.reverseOrder())
+                .thenComparing(Case::getCaseId));
+        String line = C + "+--------+----------------------------+----------+----------+---------+-------+-------------+---------------+------------+----------------+" + R;
         System.out.println(line);
-        System.out.printf(C + "| " + B + W + "%-6s " + C + "| " + B + W + "%-26s " + C + "| " + B + W + "%-8s " + C + "| " + B + W + "%-8s " + C + "| " + B + W + "%-5s " + C + "| " + B + W + "%-11s " + C + "| " + B + W + "%-13s " + C + "| " + B + W + "%-10s " + C + "| " + B + W + "%-14s " + C + "|" + R + "\n",
-                "ID", "Title", "Type", "Priority", "Slots", "Status", "Schedule", "Zone", "Hearing Date");
+        System.out.printf(C + "| " + B + W + "%-6s " + C + "| " + B + W + "%-26s " + C + "| " + B + W + "%-8s " + C + "| " + B + W + "%-8s " + C + "| " + B + W + "%-7s " + C + "| " + B + W + "%-5s " + C + "| " + B + W + "%-11s " + C + "| " + B + W + "%-13s " + C + "| " + B + W + "%-10s " + C + "| " + B + W + "%-14s " + C + "|" + R + "\n",
+                "ID", "Title", "Type", "Priority", "Urgency", "Slots", "Status", "Schedule", "Zone", "Hearing Date");
         System.out.println(line);
         for (Case c : cases) {
             String title = c.getTitle().length() > 26 ? c.getTitle().substring(0, 23) + "..." : c.getTitle();
@@ -186,9 +189,9 @@ public class Main {
             if (hearingDate.length() > 14) hearingDate = hearingDate.substring(0, 14);
             String zone = c.getJurisdictionZone();
             if (zone.length() > 10) zone = zone.substring(0, 10);
-            System.out.printf(C + "| " + B + W + "%-6s " + C + "| " + R + "%-26s " + C + "| " + R + "%-8s " + C + "| " + pc + "%-8s " + C + "| " + R + "%-5d " + C + "| " + sc + "%-11s " + C + "| " + (sched.equals("-") ? D : BC) + "%-13s " + C + "| " + R + "%-10s " + C + "| " + (hearingDate.equals("-") ? D : G) + "%-14s " + C + "|" + R + "\n",
+            System.out.printf(C + "| " + B + W + "%-6s " + C + "| " + R + "%-26s " + C + "| " + R + "%-8s " + C + "| " + pc + "%-8s " + C + "| " + BC + "%-7.2f " + C + "| " + R + "%-5d " + C + "| " + sc + "%-11s " + C + "| " + (sched.equals("-") ? D : BC) + "%-13s " + C + "| " + R + "%-10s " + C + "| " + (hearingDate.equals("-") ? D : G) + "%-14s " + C + "|" + R + "\n",
                     c.getCaseId(), title, c.getCaseType().getDisplayName(), c.getPriority().getDisplayName(),
-                    c.getDurationSlots(), c.getStatus().name(), sched, zone, hearingDate);
+                    c.calculateUrgencyScore(), c.getDurationSlots(), c.getStatus().name(), sched, zone, hearingDate);
         }
         System.out.println(line);
     }
@@ -251,8 +254,13 @@ public class Main {
         }
         System.out.println(D + "Running auto-scheduler..." + R);
         List<Schedule> scheduled = courtManager.schedulePendingCases();
-        System.out.printf(G + "[OK] Successfully scheduled %d case(s)!" + R + "\n", scheduled.size());
-        for (Schedule s : scheduled) System.out.println("  " + BC + s + R);
+        System.out.printf(G + "[OK] Successfully scheduled %d case(s) (Ordered by Urgency Score -> Priority -> SJF)!" + R + "\n", scheduled.size());
+        for (Schedule s : scheduled) {
+            Case scheduledCase = courtManager.getAllCases().stream()
+                    .filter(cs -> cs.getCaseId().equals(s.getCaseId())).findFirst().orElse(null);
+            double score = (scheduledCase != null) ? scheduledCase.calculateUrgencyScore() : 0.0;
+            System.out.printf("  " + BC + "[Urgency %.2f] %s" + R + "\n", score, s);
+        }
 
         List<Case> stillPending = courtManager.getPendingCases();
         if (!stillPending.isEmpty()) {
