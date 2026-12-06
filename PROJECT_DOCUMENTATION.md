@@ -73,3 +73,49 @@ flowchart LR
 
 ---
 
+## 4. Collection, Concurrency, Stream & Persistence Choices
+
+* **Collections (`TreeSet`, `LinkedHashMap`, `ArrayList`):**
+  * `TreeSet<Integer>` in `SchedulableResource` stores time slots (`1–6`) in sorted order with $O(\log n)$ lookup and zero duplicates.
+  * `LinkedHashMap<String, Judge>` and `LinkedHashMap<String, Courtroom>` preserve registration order while giving $O(1)$ ID lookups.
+* **Java Stream API Reporting (`CourtManager.getStreamAnalyticsReport`):**
+  * Uses `.stream()`, `Collectors.groupingBy(...)`, `.mapToDouble(...).average()`, `.sorted()`, `.limit(3)`, `.distinct()`, and `.collect(Collectors.toList())`.
+* **Concurrency (`CourtSimulation.java`):**
+  * Parallel `CourtroomWorker` `Runnable` threads coordinated with a `.join()` barrier.
+  * Producer-Consumer `CaseDocketQueue<T>` guarded by `synchronized`, `while` condition loops, `wait()`, and `notifyAll()`.
+* **Code Refactoring & Duplication Removal:**
+  * Extracted `SchedulableResource` so `Judge` and `Courtroom` share all slot availability, booking, and release logic without code duplication.
+  * Centralized input validation (`readNonEmpty`, `readIntInRange`, `readPositiveDouble`, `readYesNo`) in `Main.java`.
+
+---
+
+## 5. Relational Database Design (`juribox_db`)
+
+| Table | Primary Key | Key Columns |
+| :--- | :--- | :--- |
+| **`cases`** | `case_id` | `title`, `case_type`, `priority`, `duration_slots`, `required_specialization`, `status`, `assigned_schedule_id`, `jurisdiction_zone`, `preferred_date`, `dispute_amount`, `mediation_attempted`, `in_custody`, `violent_offense`, `property_location`, `injunction_requested` |
+| **`judges`** | `judge_id` | `name`, `specialization` |
+| **`courtrooms`** | `courtroom_id` | `room_name`, `high_security`, `jurisdiction_zone`, `higher_bench` |
+| **`schedules`** | `schedule_id` | `case_id`, `judge_id`, `courtroom_id`, `hearing_date`, `start_slot`, `duration_slots` |
+
+* **Security:** 100% parameterized `PreparedStatement` queries prevent SQL injection.
+* **ACID Integrity:** `saveAllToDatabase(...)` disables `autoCommit`, saves all 4 tables in sequence, calls `conn.commit()`, and executes `conn.rollback()` on any `SQLException`.
+* **Schema Migration:** `ensureColumnExists(...)` inspects `DatabaseMetaData` at startup and automatically adds missing columns to pre-existing tables.
+
+---
+
+## 6. Test Evidence (`SimulatorTest.java`)
+
+All **12 automated integration assertions** pass (`javac -Xlint:all` compiles with 0 warnings):
+1. Demo dataset seeding (3 Judges, 3 Courtrooms, 6 Cases).
+2. Auto-scheduling all 6 cases with dynamic urgency and territorial zones.
+3. Zero-conflict audit across all assignments.
+4. Daily schedule table formatting on next non-Sunday working date.
+5. Valid case rescheduling (`RESCHEDULED` status + slot release).
+6. Prevention of specialization mismatch (`SchedulingConflictException`).
+7. Prevention of high-security violation (`SchedulingConflictException`).
+8. Utilization statistics & **Stream API Analytics** (`Civil=2, Criminal=2, Property=2`).
+9. Concurrent multithreaded courtroom session simulation + `.join()` barrier.
+10. UTF-8 byte/character file stream export & read-back (`FileOutputStream` / `FileInputStream`).
+11. MySQL JDBC batch sync & polymorphic ORM reload (`PreparedStatement` / `ResultSet`).
+12. Guarded `wait()` / `notifyAll()` Producer-Consumer coordination (`CaseDocketQueue`).
