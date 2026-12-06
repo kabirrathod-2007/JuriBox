@@ -8,6 +8,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /*
   Module: Central CourtManager Orchestration Service & File Stream Persistence
@@ -396,6 +397,58 @@ public class CourtManager {
                         + String.format("Courtroom Util.    : %s  %s%5.1f%%%s%-15s", bar(crUtil), W, crUtil, R, "") + C
                         + " |" + R + "\n")
                 .append(bar).toString();
+    }
+
+    /**
+     * Generates a Java Stream API analytics report demonstrating functional pipelines:
+     * groupingBy, averagingDouble, filter, sorted, distinct, limit, and map.
+     */
+    public String getStreamAnalyticsReport() {
+        Map<CaseType, Long> byType = cases.stream()
+                .collect(Collectors.groupingBy(Case::getCaseType, Collectors.counting()));
+
+        Map<String, Long> byZone = cases.stream()
+                .collect(Collectors.groupingBy(Case::getJurisdictionZone, TreeMap::new, Collectors.counting()));
+
+        double avgUrgency = cases.stream()
+                .mapToDouble(Case::calculateUrgencyScore)
+                .average()
+                .orElse(0.0);
+
+        List<String> topUrgent = cases.stream()
+                .sorted(Comparator.comparingDouble(Case::calculateUrgencyScore).reversed())
+                .limit(3)
+                .map(c -> String.format("%s (%.2f - %s)", c.getCaseId(), c.calculateUrgencyScore(), c.getCaseType().getDisplayName()))
+                .collect(Collectors.toList());
+
+        List<String> activeDates = schedules.stream()
+                .map(Schedule::getDate)
+                .distinct()
+                .sorted()
+                .collect(Collectors.toList());
+
+        String topUrgentStr = topUrgent.isEmpty() ? "None" : String.join(" | ", topUrgent);
+        if (topUrgentStr.length() > 45) topUrgentStr = topUrgentStr.substring(0, 42) + "...";
+
+        StringBuilder sb = new StringBuilder();
+        sb.append(C + "+--------------------------------------------------------------------+" + R + "\n");
+        sb.append(C + "| " + B + W + String.format("%-66s", "STREAM API DOCKET ANALYTICS") + C + " |" + R + "\n");
+        sb.append(C + "+--------------------------------------------------------------------+" + R + "\n");
+        sb.append(String.format(C + "| " + W + "%-66s" + C + " |" + R + "\n",
+                String.format("Avg Urgency Score  : %.2f", avgUrgency)));
+        sb.append(String.format(C + "| " + W + "%-66s" + C + " |" + R + "\n",
+                String.format("Cases By Domain    : Civil=%d, Criminal=%d, Property=%d",
+                        byType.getOrDefault(CaseType.CIVIL, 0L),
+                        byType.getOrDefault(CaseType.CRIMINAL, 0L),
+                        byType.getOrDefault(CaseType.PROPERTY, 0L))));
+        sb.append(String.format(C + "| " + W + "%-66s" + C + " |" + R + "\n",
+                "Cases By Zone      : " + byZone));
+        sb.append(String.format(C + "| " + W + "%-66s" + C + " |" + R + "\n",
+                "Active Court Dates : " + (activeDates.isEmpty() ? "None" : String.join(", ", activeDates))));
+        sb.append(String.format(C + "| " + W + "%-66s" + C + " |" + R + "\n",
+                "Top Urgent Dockets : " + topUrgentStr));
+        sb.append(C + "+====================================================================+" + R + "\n");
+        return sb.toString();
     }
 
     private static String bar(double pct) {
