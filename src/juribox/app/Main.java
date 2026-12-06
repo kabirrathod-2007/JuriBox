@@ -29,7 +29,17 @@ public class Main {
         System.out.println("  3. Start with Empty Workspace");
         System.out.print(BC + "> Enter choice (1-3, default 1): " + R);
         if (!scanner.hasNextLine()) return;
-        String initChoice = scanner.nextLine().trim();
+        String startupStr = scanner.nextLine().trim();
+        int startupChoice = 1;
+        if (!startupStr.isEmpty()) {
+            try {
+                int parsed = Integer.parseInt(startupStr);
+                if (parsed >= 1 && parsed <= 3) startupChoice = parsed;
+            } catch (NumberFormatException ignored) {
+                startupChoice = 1;
+            }
+        }
+        String initChoice = String.valueOf(startupChoice);
         if (initChoice.equals("2")) {
             try {
                 courtManager.loadData();
@@ -289,16 +299,15 @@ public class Main {
         if (date.isEmpty()) date = defaultDate;
         System.out.print(courtManager.formatDailySchedule(date));
         System.out.print(courtManager.getFormattedStatistics());
+        System.out.print(courtManager.getStreamAnalyticsReport());
     }
 
     private static void handleReschedule() throws EntityNotFoundException, CourtSchedulingException {
-        System.out.print(BC + "> Enter Case ID to reschedule: " + R);
-        String caseId = scanner.nextLine().trim().toUpperCase();
-        System.out.print(BC + "> Enter Target Date (YYYY-MM-DD): " + R);
-        String date = scanner.nextLine().trim();
+        String caseId = readNonEmpty("> Enter Case ID to reschedule: ").toUpperCase();
+        String date = readNonEmpty("> Enter Target Date (YYYY-MM-DD): ");
         courtManager.addCourtDate(date);
-        System.out.print(BC + "> Enter New Start Slot (1-6): " + R);
-        Schedule updated = courtManager.rescheduleCase(caseId, date, Integer.parseInt(scanner.nextLine().trim()), null, null);
+        int slot = readIntInRange("> Enter New Start Slot (1-" + CourtManager.MAX_DAILY_SLOTS + "): ", 1, CourtManager.MAX_DAILY_SLOTS);
+        Schedule updated = courtManager.rescheduleCase(caseId, date, slot, null, null);
         System.out.println(G + "[OK] Case rescheduled: " + updated + R);
     }
 
@@ -308,5 +317,52 @@ public class Main {
         String date = scanner.nextLine().trim();
         if (date.isEmpty()) date = defaultDate;
         courtManager.simulateCourtDay(date, 400);
+    }
+
+    // --- Input Validation Helpers ---
+
+    private static String readNonEmpty(String prompt) {
+        while (true) {
+            System.out.print(BC + prompt + R);
+            String val = scanner.nextLine().trim();
+            if (!val.isEmpty()) return val;
+            System.out.println(RD + "[WARN] Input cannot be empty. Please try again." + R);
+        }
+    }
+
+    private static int readIntInRange(String prompt, int min, int max) {
+        while (true) {
+            System.out.print(BC + prompt + R);
+            try {
+                int val = Integer.parseInt(scanner.nextLine().trim());
+                if (val >= min && val <= max) return val;
+                System.out.printf(RD + "[WARN] Please enter a value between %d and %d.\n" + R, min, max);
+            } catch (NumberFormatException e) {
+                System.out.println(RD + "[WARN] Invalid number format. Please enter an integer." + R);
+            }
+        }
+    }
+
+    private static double readPositiveDouble(String prompt) {
+        while (true) {
+            System.out.print(BC + prompt + R);
+            try {
+                double val = Double.parseDouble(scanner.nextLine().trim());
+                if (val >= 0) return val;
+                System.out.println(RD + "[WARN] Value cannot be negative." + R);
+            } catch (NumberFormatException e) {
+                System.out.println(RD + "[WARN] Invalid decimal value." + R);
+            }
+        }
+    }
+
+    private static boolean readYesNo(String prompt) {
+        while (true) {
+            System.out.print(BC + prompt + R);
+            String ans = scanner.nextLine().trim().toUpperCase();
+            if (ans.equals("Y") || ans.equals("YES")) return true;
+            if (ans.equals("N") || ans.equals("NO")) return false;
+            System.out.println(RD + "[WARN] Please enter Y or N." + R);
+        }
     }
 }
