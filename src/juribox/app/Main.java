@@ -124,39 +124,28 @@ public class Main {
     }
 
     private static void handleAddCase() throws DuplicateEntityException {
-        System.out.print(BC + "> Enter Case ID (e.g. C107): " + R);
-        String id = scanner.nextLine().trim().toUpperCase();
-        System.out.print(BC + "> Enter Case Title: " + R);
-        String title = scanner.nextLine().trim();
-        System.out.print(BC + "> Case Type (1. Civil, 2. Criminal, 3. Property): " + R);
-        int t = Integer.parseInt(scanner.nextLine().trim());
+        String id = readNonEmpty("> Enter Case ID (e.g. C107): ").toUpperCase();
+        String title = readNonEmpty("> Enter Case Title: ");
+        int t = readIntInRange("> Case Type (1. Civil, 2. Criminal, 3. Property): ", 1, 3);
         CaseType type = (t == 1) ? CaseType.CIVIL : (t == 2) ? CaseType.CRIMINAL : CaseType.PROPERTY;
 
-        System.out.print(BC + "> Priority (1. High, 2. Medium, 3. Low): " + R);
-        int p = Integer.parseInt(scanner.nextLine().trim());
+        int p = readIntInRange("> Priority (1. High, 2. Medium, 3. Low): ", 1, 3);
         Priority priority = (p == 1) ? Priority.HIGH : (p == 2) ? Priority.MEDIUM : Priority.LOW;
 
-        System.out.print(BC + "> Duration in slots (1-6): " + R);
-        int dur = Integer.parseInt(scanner.nextLine().trim());
+        int dur = readIntInRange("> Duration in slots (1-" + CourtManager.MAX_DAILY_SLOTS + "): ", 1, CourtManager.MAX_DAILY_SLOTS);
 
         Case c;
         if (type == CaseType.CIVIL) {
-            System.out.print(BC + "> Claim amount ($): " + R);
-            double amount = Double.parseDouble(scanner.nextLine().trim());
-            System.out.print(BC + "> Has mediation already been attempted? (Y/N): " + R);
-            boolean medAttempted = scanner.nextLine().trim().equalsIgnoreCase("Y");
+            double amount = readPositiveDouble("> Claim amount ($): ");
+            boolean medAttempted = readYesNo("> Has mediation already been attempted? (Y/N): ");
             c = new CivilCase(id, title, priority, dur, amount, medAttempted);
         } else if (type == CaseType.CRIMINAL) {
-            System.out.print(BC + "> Is accused in custody? (Y/N): " + R);
-            boolean inCustody = scanner.nextLine().trim().equalsIgnoreCase("Y");
-            System.out.print(BC + "> Is this a violent/high-risk offense? (Y/N): " + R);
-            boolean violent = scanner.nextLine().trim().equalsIgnoreCase("Y");
+            boolean inCustody = readYesNo("> Is accused in custody? (Y/N): ");
+            boolean violent = readYesNo("> Is this a violent/high-risk offense? (Y/N): ");
             c = new CriminalCase(id, title, priority, dur, inCustody, violent);
         } else {
-            System.out.print(BC + "> Property location: " + R);
-            String propLoc = scanner.nextLine().trim();
-            System.out.print(BC + "> Is an emergency stay/injunction requested? (Y/N): " + R);
-            boolean injunction = scanner.nextLine().trim().equalsIgnoreCase("Y");
+            String propLoc = readNonEmpty("> Property location: ");
+            boolean injunction = readYesNo("> Is an emergency stay/injunction requested? (Y/N): ");
             c = new PropertyCase(id, title, priority, dur, propLoc, injunction);
         }
 
@@ -207,29 +196,22 @@ public class Main {
     }
 
     private static void handleAddJudge() throws DuplicateEntityException {
-        System.out.print(BC + "> Enter Judge ID (e.g. J04): " + R);
-        String id = scanner.nextLine().trim().toUpperCase();
-        System.out.print(BC + "> Enter Judge Full Name: " + R);
-        String name = scanner.nextLine().trim();
-        System.out.print(BC + "> Specialization (1. Civil, 2. Criminal, 3. Property): " + R);
-        int s = Integer.parseInt(scanner.nextLine().trim());
+        String id = readNonEmpty("> Enter Judge ID (e.g. J04): ").toUpperCase();
+        String name = readNonEmpty("> Enter Judge Full Name: ");
+        int s = readIntInRange("> Specialization (1. Civil, 2. Criminal, 3. Property): ", 1, 3);
         CaseType spec = (s == 1) ? CaseType.CIVIL : (s == 2) ? CaseType.CRIMINAL : CaseType.PROPERTY;
         courtManager.addJudge(new Judge(id, name, spec));
         System.out.println(G + "[OK] Judge " + name + " (" + id + ") registered in " + spec.getDisplayName() + "." + R);
     }
 
     private static void handleAddCourtroom() throws DuplicateEntityException {
-        System.out.print(BC + "> Enter Courtroom ID (e.g. CR04): " + R);
-        String id = scanner.nextLine().trim().toUpperCase();
-        System.out.print(BC + "> Enter Room Name/Number: " + R);
-        String name = scanner.nextLine().trim();
-        System.out.print(BC + "> Is this a High-Security courtroom? (Y/N): " + R);
-        boolean highSec = scanner.nextLine().trim().equalsIgnoreCase("Y");
+        String id = readNonEmpty("> Enter Courtroom ID (e.g. CR04): ").toUpperCase();
+        String name = readNonEmpty("> Enter Room Name/Number: ");
+        boolean highSec = readYesNo("> Is this a High-Security courtroom? (Y/N): ");
         System.out.print(BC + "> Territorial Zone / Bench Location (e.g. North, South, Central): " + R);
         String zone = scanner.nextLine().trim();
         if (zone.isEmpty()) zone = "Central";
-        System.out.print(BC + "> Is this a Designated Higher Bench (for high-value claims)? (Y/N): " + R);
-        boolean higherBench = scanner.nextLine().trim().equalsIgnoreCase("Y");
+        boolean higherBench = readYesNo("> Is this a Designated Higher Bench (for high-value claims)? (Y/N): ");
         courtManager.addCourtroom(new Courtroom(id, name, highSec, zone, higherBench));
         System.out.println(G + "[OK] Courtroom " + id + " registered (Zone: " + zone + ")." + R);
     }
