@@ -99,12 +99,15 @@ public class SimulatorTest {
             throw new RuntimeException("Unexpected exception: " + e.getMessage(), e);
         }
 
-        // 8. Test Statistics Reporting
-        System.out.println("[TEST 8] Verifying statistics calculations...");
+        // 8. Test Statistics & Stream API Analytics Reporting
+        System.out.println("[TEST 8] Verifying statistics & Stream API analytics...");
         String statsReport = cm.getFormattedStatistics();
-        System.out.println(statsReport);
+        String streamReport = cm.getStreamAnalyticsReport();
+        System.out.println(statsReport + streamReport);
         assert statsReport.contains("Total Cases        : 6") : "Stats should show 6 total cases";
-        System.out.println("-> PASSED: Statistics computed accurately.\n");
+        assert streamReport.contains("STREAM API DOCKET ANALYTICS") : "Stream report header missing";
+        assert streamReport.contains("Civil=2, Criminal=2, Property=2") : "Stream groupingBy count mismatch";
+        System.out.println("-> PASSED: Statistics and Stream analytics computed accurately.\n");
 
         // 9. Test Multithreaded Court Session Simulation
         System.out.println("[TEST 9] Testing concurrent multithreaded simulation across all courtrooms...");
