@@ -216,7 +216,9 @@ public abstract class Case implements Comparable<Case> {
     public enum CaseStatus {
         PENDING("Pending"),
         SCHEDULED("Scheduled"),
-        RESCHEDULED("Rescheduled");
+        RESCHEDULED("Rescheduled"),
+        COMPLETED("Completed"),
+        CANCELLED("Cancelled");
 
         private final String displayName;
 

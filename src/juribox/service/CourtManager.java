@@ -27,6 +27,7 @@ public class CourtManager {
     private final Map<String, Courtroom> courtroomMap;
     private final List<Schedule> schedules;
     private final List<String> courtDates;
+    private boolean autoSyncDb = true;
 
     private final Scheduler scheduler;
     private final ConflictChecker conflictChecker;
@@ -109,6 +110,82 @@ public class CourtManager {
         }
         cases.add(caseObj);
         caseMap.put(caseObj.getCaseId(), caseObj);
+        trySyncCase(caseObj);
+    }
+
+    public void updateCaseDetails(String caseId, String newTitle, Priority newPriority) throws EntityNotFoundException {
+        Case c = searchCase(caseId);
+        if (newTitle != null && !newTitle.trim().isEmpty()) {
+            c.setTitle(newTitle.trim());
+        }
+        if (newPriority != null) {
+            c.setPriority(newPriority);
+        }
+        trySyncCase(c);
+    }
+
+    public void completeCase(String caseId) throws EntityNotFoundException {
+        Case c = searchCase(caseId);
+        if (c.getStatus() == CaseStatus.CANCELLED) {
+            throw new IllegalStateException("Cancelled case " + c.getCaseId() + " cannot be marked completed.");
+        }
+        c.setStatus(CaseStatus.COMPLETED);
+        trySyncCase(c);
+    }
+
+    public void cancelCase(String caseId) throws EntityNotFoundException {
+        Case c = searchCase(caseId);
+        releaseAndRemoveSchedulesForCase(c.getCaseId());
+        c.setAssignedScheduleId(null);
+        c.setStatus(CaseStatus.CANCELLED);
+        trySyncCase(c);
+    }
+
+    public void deleteCase(String caseId) throws EntityNotFoundException {
+        Case c = searchCase(caseId);
+        releaseAndRemoveSchedulesForCase(c.getCaseId());
+
+        Iterator<Case> caseIt = cases.iterator();
+        while (caseIt.hasNext()) {
+            if (caseIt.next().getCaseId().equalsIgnoreCase(c.getCaseId())) {
+                caseIt.remove();
+                break;
+            }
+        }
+        caseMap.remove(c.getCaseId());
+        if (autoSyncDb && databaseManager.isConnected()) {
+            try {
+                databaseManager.deleteCase(c.getCaseId());
+            } catch (SQLException ignored) {
+            }
+        }
+    }
+
+    private int releaseAndRemoveSchedulesForCase(String normalizedCaseId) {
+        int removed = 0;
+        Iterator<Schedule> it = schedules.iterator();
+        while (it.hasNext()) {
+            Schedule s = it.next();
+            if (s.getCaseId().equalsIgnoreCase(normalizedCaseId)) {
+                Judge j = judgeMap.get(s.getJudgeId());
+                if (j != null) {
+                    j.releaseSlots(s.getDate(), s.getStartSlot(), s.getDurationSlots(), s.getScheduleId());
+                }
+                Courtroom cr = courtroomMap.get(s.getCourtroomId());
+                if (cr != null) {
+                    cr.releaseSlots(s.getDate(), s.getStartSlot(), s.getDurationSlots(), s.getScheduleId());
+                }
+                it.remove();
+                removed++;
+            }
+        }
+        if (removed > 0 && autoSyncDb && databaseManager.isConnected()) {
+            try {
+                databaseManager.deleteSchedulesByCaseId(normalizedCaseId);
+            } catch (SQLException ignored) {
+            }
+        }
+        return removed;
     }
 
     public List<Case> getAllCases() {
@@ -145,6 +222,7 @@ public class CourtManager {
                 judge.setDefaultAvailability(date, MAX_DAILY_SLOTS);
             }
         }
+        trySyncJudge(judge);
     }
 
     public List<Judge> getAllJudges() {
@@ -170,6 +248,7 @@ public class CourtManager {
                 courtroom.setDefaultAvailability(date, MAX_DAILY_SLOTS);
             }
         }
+        trySyncCourtroom(courtroom);
     }
 
     public List<Courtroom> getAllCourtrooms() {
@@ -191,7 +270,16 @@ public class CourtManager {
     }
 
     public List<Schedule> schedulePendingCases(SchedulingStrategy strategy) {
-        return scheduler.schedulePendingCases(cases, judgeMap, courtroomMap, schedules, courtDates, MAX_DAILY_SLOTS, strategy);
+        List<Schedule> newlyScheduled = scheduler.schedulePendingCases(
+                cases, judgeMap, courtroomMap, schedules, courtDates, MAX_DAILY_SLOTS, strategy);
+        for (Schedule s : newlyScheduled) {
+            Case c = caseMap.get(s.getCaseId());
+            if (c != null) {
+                trySyncCase(c);
+            }
+            trySyncSchedule(s);
+        }
+        return newlyScheduled;
     }
 
     public Schedule rescheduleCase(String caseId, String newDate, int newStartSlot,
@@ -246,6 +334,8 @@ public class CourtManager {
         room.bookSlots(normalizedDate, newStartSlot, duration, oldSchedule.getScheduleId());
 
         c.setStatus(CaseStatus.RESCHEDULED);
+        trySyncCase(c);
+        trySyncSchedule(oldSchedule);
 
         return oldSchedule;
     }
@@ -515,5 +605,45 @@ public class CourtManager {
 
     public int[] getDatabaseMenuCounts() {
         return databaseManager.getMenuCounts();
+    }
+
+    public boolean isMySqlConnected() {
+        return databaseManager.isConnected();
+    }
+
+    public void setAutoSyncDb(boolean autoSyncDb) {
+        this.autoSyncDb = autoSyncDb;
+    }
+
+    private void trySyncCase(Case c) {
+        if (!autoSyncDb || !databaseManager.isConnected()) return;
+        try {
+            databaseManager.saveCase(c);
+        } catch (SQLException ignored) {
+        }
+    }
+
+    private void trySyncJudge(Judge j) {
+        if (!autoSyncDb || !databaseManager.isConnected()) return;
+        try {
+            databaseManager.saveJudge(j);
+        } catch (SQLException ignored) {
+        }
+    }
+
+    private void trySyncCourtroom(Courtroom cr) {
+        if (!autoSyncDb || !databaseManager.isConnected()) return;
+        try {
+            databaseManager.saveCourtroom(cr);
+        } catch (SQLException ignored) {
+        }
+    }
+
+    private void trySyncSchedule(Schedule s) {
+        if (!autoSyncDb || !databaseManager.isConnected()) return;
+        try {
+            databaseManager.saveSchedule(s);
+        } catch (SQLException ignored) {
+        }
     }
 }

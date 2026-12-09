@@ -22,6 +22,7 @@ public final class DatabaseManager {
     private final String dbUrl;
     private final String dbUser;
     private final String dbPassword;
+    private volatile boolean dbReachable;
 
     public DatabaseManager(String dataDirectory) {
         File dir = new File(dataDirectory);
@@ -67,7 +68,22 @@ public final class DatabaseManager {
     }
 
     public Connection getConnection() throws SQLException {
-        return DriverManager.getConnection(dbUrl, dbUser, dbPassword);
+        Connection conn = DriverManager.getConnection(dbUrl, dbUser, dbPassword);
+        dbReachable = true;
+        return conn;
+    }
+
+    public boolean isConnected() {
+        return dbReachable;
+    }
+
+    public boolean testConnection() {
+        try (Connection conn = getConnection()) {
+            return conn != null && !conn.isClosed();
+        } catch (SQLException e) {
+            dbReachable = false;
+            return false;
+        }
     }
 
     private void initializeSchema() {
@@ -117,6 +133,7 @@ public final class DatabaseManager {
             stmt.execute(createCourtroomsSql);
             stmt.execute(createSchedulesSql);
         } catch (SQLException e) {
+            dbReachable = false;
             System.err.println("[JDBC NOTICE] MySQL connection pending (" + e.getMessage() + ")");
             System.err.println("[JDBC TIP] Update 'data/db.properties' or set JURIBOX_DB_PASSWORD to enable MySQL sync.");
         }
@@ -347,12 +364,33 @@ public final class DatabaseManager {
         }
     }
 
-    public void deleteCase(String caseId) throws SQLException {
-        String sql = "DELETE FROM cases WHERE case_id = ?;";
+    public void deleteSchedulesByCaseId(String caseId) throws SQLException {
+        String sql = "DELETE FROM schedules WHERE case_id = ?;";
         try (Connection conn = getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, caseId);
             ps.executeUpdate();
+        }
+    }
+
+    public void deleteCase(String caseId) throws SQLException {
+        String deleteSchedSql = "DELETE FROM schedules WHERE case_id = ?;";
+        String deleteCaseSql = "DELETE FROM cases WHERE case_id = ?;";
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement ps1 = conn.prepareStatement(deleteSchedSql);
+                 PreparedStatement ps2 = conn.prepareStatement(deleteCaseSql)) {
+                ps1.setString(1, caseId);
+                ps1.executeUpdate();
+                ps2.setString(1, caseId);
+                ps2.executeUpdate();
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
+            }
         }
     }
 

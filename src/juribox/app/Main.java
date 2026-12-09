@@ -23,6 +23,11 @@ public class Main {
     public static void main(String[] args) {
         String bar = C + "+============================================================+" + R;
         System.out.println("\n" + bar + "\n" + C + "| " + B + W + String.format("%10s%-48s", "", "JURIBOX  -  COURT CASE SCHEDULING SIMULATOR") + C + " |\n" + bar);
+        if (courtManager.isMySqlConnected()) {
+            System.out.println(G + "[JDBC OK] Connected to MySQL database." + R);
+        } else {
+            System.out.println(Y + "[JDBC OFFLINE] Running in local persistence mode." + R);
+        }
         System.out.print(BC + "Load pre-configured demo cases, judges, and rooms? (Y/N, default Y): " + R);
         if (!scanner.hasNextLine()) return;
         String initChoice = scanner.nextLine().trim();
@@ -31,11 +36,11 @@ public class Main {
             System.out.println(G + "[OK] Demo dataset loaded (3 Judges, 3 Rooms, 6 Cases)." + R);
         }
 
-        // [Lakshit - 21 Nov 2026] Interactive 10-Option Command Dispatcher Loop
+        // [Lakshit - 21 Nov 2026] Interactive Command Dispatcher Loop
         boolean running = true;
         while (running) {
             printMenu();
-            System.out.print(BC + "> Enter choice (1-10): " + R);
+            System.out.print(BC + "> Enter choice (1-11): " + R);
             if (!scanner.hasNextLine()) break;
 
             String choiceStr = scanner.nextLine().trim();
@@ -51,13 +56,14 @@ public class Main {
                     case 7: handleDailySchedule(); break;
                     case 8: handleReschedule(); break;
                     case 9: handleSimulation(); break;
-                    case 10:
+                    case 10: handleManageCase(); break;
+                    case 11:
                         courtManager.saveData();
                         System.out.println(G + "[SAVED] Schedule exported to file and synchronized with MySQL database. Exiting. Goodbye!" + R);
                         running = false;
                         break;
                     default:
-                        System.out.println(RD + "[ERROR] Please enter a number between 1 and 10." + R);
+                        System.out.println(RD + "[ERROR] Please enter a number between 1 and 11." + R);
                 }
             } catch (NumberFormatException e) {
                 System.out.println(RD + "[ERROR] Invalid input. Enter a valid number." + R);
@@ -87,11 +93,12 @@ public class Main {
                 totalCases, pendingCases, scheduled, totalJudges, totalRooms);
         System.out.printf("\n%s\n%s| %s%-64s%s |\n%s| %s%-64s%s |\n%s\n", bar, C, B + W, "COURT SCHEDULER MENU", C, C, D, stats, C, sep);
         String[][] rows = {
-                {" 1.", "Add New Case", " 6.", "Schedule Cases Automatically"},
-                {" 2.", "View All Cases", " 7.", "View Daily Schedule"},
-                {" 3.", "Add Judge", " 8.", "Reschedule a Case"},
-                {" 4.", "Add Courtroom", " 9.", "Live Court Simulation"},
-                {" 5.", "View Judges & Courtrooms", "10.", "Save & Exit"}
+                {" 1.", "Add New Case", " 7.", "View Daily Schedule"},
+                {" 2.", "View All Cases", " 8.", "Reschedule a Case"},
+                {" 3.", "Add Judge", " 9.", "Live Court Simulation"},
+                {" 4.", "Add Courtroom", "10.", "Manage Case (Edit/Done/Del)"},
+                {" 5.", "View Judges & Courtrooms", "11.", "Save & Exit"},
+                {" 6.", "Schedule Cases Automatically", "   ", ""}
         };
         for (String[] r : rows) {
             System.out.printf(C + "| " + BC + "%s " + W + "%-26s" + C + "| " + BC + "%s " + W + "%-29s" + C + "|" + R + "\n", r[0], r[1], r[2], r[3]);
@@ -275,5 +282,41 @@ public class Main {
         String date = scanner.nextLine().trim();
         if (date.isEmpty()) date = defaultDate;
         courtManager.simulateCourtDay(date, 400);
+    }
+
+    private static void handleManageCase() throws EntityNotFoundException {
+        System.out.println("\n" + B + BC + ">> MANAGE CASE LIFECYCLE" + R);
+        System.out.print(BC + "> Enter Case ID: " + R);
+        String id = scanner.nextLine().trim().toUpperCase();
+        Case c = courtManager.searchCase(id);
+        System.out.println("  Current: " + c);
+        System.out.println("  1. Update Title / Priority  |  2. Mark Completed  |  3. Cancel Case  |  4. Delete Permanently");
+        System.out.print(BC + "> Choose action (1-4): " + R);
+        int action = Integer.parseInt(scanner.nextLine().trim());
+        switch (action) {
+            case 1:
+                System.out.print(BC + "> New Title (blank to keep current): " + R);
+                String newTitle = scanner.nextLine().trim();
+                System.out.print(BC + "> New Priority (1. High, 2. Medium, 3. Low, blank to keep): " + R);
+                String priInput = scanner.nextLine().trim();
+                Priority newPri = priInput.isEmpty() ? null : parsePriorityChoice(priInput);
+                courtManager.updateCaseDetails(id, newTitle, newPri);
+                System.out.println(G + "[OK] Updated case " + id + "." + R);
+                break;
+            case 2:
+                courtManager.completeCase(id);
+                System.out.println(G + "[OK] Case " + id + " marked COMPLETED." + R);
+                break;
+            case 3:
+                courtManager.cancelCase(id);
+                System.out.println(Y + "[OK] Case " + id + " cancelled and booked slots released." + R);
+                break;
+            case 4:
+                courtManager.deleteCase(id);
+                System.out.println(RD + "[OK] Case " + id + " deleted permanently." + R);
+                break;
+            default:
+                throw new IllegalArgumentException("Choose an action between 1 and 4.");
+        }
     }
 }
