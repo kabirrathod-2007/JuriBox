@@ -40,7 +40,7 @@ public class Main {
         boolean running = true;
         while (running) {
             printMenu();
-            System.out.print(BC + "> Enter choice (1-11): " + R);
+            System.out.print(BC + "> Enter choice (1-12): " + R);
             if (!scanner.hasNextLine()) break;
 
             String choiceStr = scanner.nextLine().trim();
@@ -57,13 +57,14 @@ public class Main {
                     case 8: handleReschedule(); break;
                     case 9: handleSimulation(); break;
                     case 10: handleManageCase(); break;
-                    case 11:
+                    case 11: handleActivityAndDates(); break;
+                    case 12:
                         courtManager.saveData();
                         System.out.println(G + "[SAVED] Schedule exported to file and synchronized with MySQL database. Exiting. Goodbye!" + R);
                         running = false;
                         break;
                     default:
-                        System.out.println(RD + "[ERROR] Please enter a number between 1 and 11." + R);
+                        System.out.println(RD + "[ERROR] Please enter a number between 1 and 12." + R);
                 }
             } catch (NumberFormatException e) {
                 System.out.println(RD + "[ERROR] Invalid input. Enter a valid number." + R);
@@ -97,8 +98,8 @@ public class Main {
                 {" 2.", "View All Cases", " 8.", "Reschedule a Case"},
                 {" 3.", "Add Judge", " 9.", "Live Court Simulation"},
                 {" 4.", "Add Courtroom", "10.", "Manage Case (Edit/Done/Del)"},
-                {" 5.", "View Judges & Courtrooms", "11.", "Save & Exit"},
-                {" 6.", "Schedule Cases Automatically", "   ", ""}
+                {" 5.", "View Judges & Courtrooms", "11.", "Activity Log & Court Dates"},
+                {" 6.", "Schedule Cases Automatically", "12.", "Save & Exit"}
         };
         for (String[] r : rows) {
             System.out.printf(C + "| " + BC + "%s " + W + "%-26s" + C + "| " + BC + "%s " + W + "%-29s" + C + "|" + R + "\n", r[0], r[1], r[2], r[3]);
@@ -317,6 +318,19 @@ public class Main {
                 break;
             default:
                 throw new IllegalArgumentException("Choose an action between 1 and 4.");
+        }
+    }
+
+    private static void handleActivityAndDates() {
+        System.out.print(courtManager.formatRecentActivityLog());
+        System.out.println(BC + "  Active Court Dates: " + W + String.join(", ", courtManager.getCourtDates()) + R);
+        System.out.print(BC + "> Add a new court date (YYYY-MM-DD, or ENTER to skip): " + R);
+        String newDate = scanner.nextLine().trim();
+        if (!newDate.isEmpty()) {
+            boolean added = courtManager.addCourtDate(newDate);
+            System.out.println(added
+                    ? G + "[OK] Added court date " + newDate + " (all judges/rooms initialized)." + R
+                    : Y + "[INFO] Date " + newDate + " is already active." + R);
         }
     }
 }

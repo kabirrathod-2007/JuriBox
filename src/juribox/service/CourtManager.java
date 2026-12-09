@@ -9,6 +9,8 @@ import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.*;
 
@@ -27,6 +29,8 @@ public class CourtManager {
     private final Map<String, Courtroom> courtroomMap;
     private final List<Schedule> schedules;
     private final List<String> courtDates;
+    private final Deque<String> recentActivityLog;
+    private final Map<String, String> lastActionByEntity;
     private boolean autoSyncDb = true;
 
     private final Scheduler scheduler;
@@ -42,6 +46,8 @@ public class CourtManager {
         this.courtroomMap = new LinkedHashMap<>();
         this.schedules = new ArrayList<>();
         this.courtDates = new ArrayList<>();
+        this.recentActivityLog = new ArrayDeque<>();
+        this.lastActionByEntity = new LinkedHashMap<>();
 
         this.conflictChecker = new ConflictChecker();
         this.scheduler = new Scheduler(conflictChecker);
@@ -111,6 +117,8 @@ public class CourtManager {
         cases.add(caseObj);
         caseMap.put(caseObj.getCaseId(), caseObj);
         trySyncCase(caseObj);
+        recordActivity(caseObj.getCaseId(), "Registered " + caseObj.getCaseType().getDisplayName()
+                + " case (" + caseObj.getPriority().getDisplayName() + ")");
     }
 
     public void updateCaseDetails(String caseId, String newTitle, Priority newPriority) throws EntityNotFoundException {
@@ -122,6 +130,7 @@ public class CourtManager {
             c.setPriority(newPriority);
         }
         trySyncCase(c);
+        recordActivity(c.getCaseId(), "Updated details -> Priority: " + c.getPriority().getDisplayName());
     }
 
     public void completeCase(String caseId) throws EntityNotFoundException {
@@ -131,14 +140,16 @@ public class CourtManager {
         }
         c.setStatus(CaseStatus.COMPLETED);
         trySyncCase(c);
+        recordActivity(c.getCaseId(), "Marked hearing COMPLETED");
     }
 
     public void cancelCase(String caseId) throws EntityNotFoundException {
         Case c = searchCase(caseId);
-        releaseAndRemoveSchedulesForCase(c.getCaseId());
+        int released = releaseAndRemoveSchedulesForCase(c.getCaseId());
         c.setAssignedScheduleId(null);
         c.setStatus(CaseStatus.CANCELLED);
         trySyncCase(c);
+        recordActivity(c.getCaseId(), "Cancelled case (released " + released + " schedule(s))");
     }
 
     public void deleteCase(String caseId) throws EntityNotFoundException {
@@ -159,6 +170,7 @@ public class CourtManager {
             } catch (SQLException ignored) {
             }
         }
+        recordActivity(c.getCaseId(), "Deleted case permanently");
     }
 
     private int releaseAndRemoveSchedulesForCase(String normalizedCaseId) {
@@ -223,6 +235,7 @@ public class CourtManager {
             }
         }
         trySyncJudge(judge);
+        recordActivity(judge.getJudgeId(), "Registered Judge " + judge.getName());
     }
 
     public List<Judge> getAllJudges() {
@@ -249,6 +262,7 @@ public class CourtManager {
             }
         }
         trySyncCourtroom(courtroom);
+        recordActivity(courtroom.getCourtroomId(), "Registered Courtroom " + courtroom.getRoomName());
     }
 
     public List<Courtroom> getAllCourtrooms() {
@@ -278,6 +292,7 @@ public class CourtManager {
                 trySyncCase(c);
             }
             trySyncSchedule(s);
+            recordActivity(s.getCaseId(), "Scheduled " + s.getScheduleId() + " on " + s.getDate() + " (" + s.getSlotRangeDescription() + ")");
         }
         return newlyScheduled;
     }
@@ -336,6 +351,7 @@ public class CourtManager {
         c.setStatus(CaseStatus.RESCHEDULED);
         trySyncCase(c);
         trySyncSchedule(oldSchedule);
+        recordActivity(c.getCaseId(), "Rescheduled to " + normalizedDate + " " + oldSchedule.getSlotRangeDescription());
 
         return oldSchedule;
     }
@@ -463,9 +479,40 @@ public class CourtManager {
         return D + "[" + (pct >= 90 ? RD : pct >= 70 ? Y : G) + "#".repeat(f) + D + "-".repeat(20 - f) + "]" + R;
     }
 
+    // --- Recent Activity Log (Deque + LinkedHashMap) ---
+
+    private void recordActivity(String entityId, String description) {
+        String timestamp = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"));
+        String entry = String.format("[%s] %-5s -> %s", timestamp, entityId, description);
+        recentActivityLog.addFirst(entry);
+        while (recentActivityLog.size() > 50) {
+            recentActivityLog.removeLast();
+        }
+        lastActionByEntity.put(entityId, entry);
+    }
+
+    public List<String> getRecentActivityLog() {
+        return Collections.unmodifiableList(new ArrayList<>(recentActivityLog));
+    }
+
+    public String formatRecentActivityLog() {
+        String bar = C + "+====================================================================+" + R + "\n";
+        StringBuilder sb = new StringBuilder("\n" + bar)
+                .append(C + "| " + B + W + String.format("%-66s", "RECENT ACTIVITY LOG (LATEST FIRST)") + C + " |" + R + "\n")
+                .append(bar);
+        if (recentActivityLog.isEmpty()) {
+            sb.append(D + "  No actions recorded yet.\n" + R);
+        } else {
+            recentActivityLog.stream().limit(15).forEach(line -> sb.append("  ").append(line).append("\n"));
+            sb.append(D + "  Tracked entities (LinkedHashMap): " + lastActionByEntity.size() + R + "\n");
+        }
+        return sb.toString();
+    }
+
     // --- Multithreaded Court Session Simulation ---
 
     public void simulateCourtDay(String date, int delayMs) {
+        recordActivity("SIM", "Started live simulation for " + date);
         courtSimulation.simulateDaySessions(
                 date, getAllCourtrooms(), new ArrayList<>(schedules),
                 new HashMap<>(caseMap), new HashMap<>(judgeMap), delayMs);
