@@ -13,6 +13,7 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /*
   Module: Central CourtManager Orchestration Service & File Stream Persistence
@@ -415,47 +416,45 @@ public class CourtManager {
     }
 
     public String getFormattedStatistics() {
-        int totalCases = cases.size(), scheduled = 0, pending = 0, rescheduled = 0, urgentTotal = 0, urgentDone = 0;
-        for (Case c : cases) {
-            if (c.getStatus() == CaseStatus.SCHEDULED)
-                scheduled++;
-            else if (c.getStatus() == CaseStatus.PENDING)
-                pending++;
-            else if (c.getStatus() == CaseStatus.RESCHEDULED)
-                rescheduled++;
-            if (c.getPriority() == Priority.HIGH) {
-                urgentTotal++;
-                if (c.isScheduled())
-                    urgentDone++;
-            }
-        }
-        int totalPossibleJudgeSlots = judgeMap.size() * courtDates.size() * MAX_DAILY_SLOTS, totalBookedJudgeSlots = 0;
-        for (Judge j : judgeMap.values())
-            for (String d : courtDates)
-                totalBookedJudgeSlots += j.getBookedSlotsForDate(d).size();
+        long totalCases = cases.size();
+        long scheduled = cases.stream().filter(c -> c.getStatus() == CaseStatus.SCHEDULED).count();
+        long pending = cases.stream().filter(c -> c.getStatus() == CaseStatus.PENDING).count();
+        long rescheduled = cases.stream().filter(c -> c.getStatus() == CaseStatus.RESCHEDULED).count();
+        long completed = cases.stream().filter(c -> c.getStatus() == CaseStatus.COMPLETED).count();
+        long cancelled = cases.stream().filter(c -> c.getStatus() == CaseStatus.CANCELLED).count();
+        long urgentTotal = cases.stream().filter(Case::isUrgent).count();
+        long urgentDone = cases.stream().filter(Case::isUrgent).filter(Case::isScheduled).count();
+        double avgUrgency = PageResult.averageUrgencyScore(cases);
+
+        int totalPossibleJudgeSlots = judgeMap.size() * courtDates.size() * MAX_DAILY_SLOTS;
+        int totalBookedJudgeSlots = judgeMap.values().stream()
+                .mapToInt(j -> courtDates.stream().mapToInt(d -> j.getBookedSlotsForDate(d).size()).sum())
+                .sum();
         double jUtil = totalPossibleJudgeSlots > 0 ? (totalBookedJudgeSlots * 100.0 / totalPossibleJudgeSlots) : 0.0;
 
-        int totalPossibleRoomSlots = courtroomMap.size() * courtDates.size() * MAX_DAILY_SLOTS,
-                totalBookedRoomSlots = 0;
-        for (Courtroom cr : courtroomMap.values())
-            for (String d : courtDates)
-                totalBookedRoomSlots += cr.getBookedSlotsForDate(d).size();
+        int totalPossibleRoomSlots = courtroomMap.size() * courtDates.size() * MAX_DAILY_SLOTS;
+        int totalBookedRoomSlots = courtroomMap.values().stream()
+                .mapToInt(cr -> courtDates.stream().mapToInt(d -> cr.getBookedSlotsForDate(d).size()).sum())
+                .sum();
         double crUtil = totalPossibleRoomSlots > 0 ? (totalBookedRoomSlots * 100.0 / totalPossibleRoomSlots) : 0.0;
 
         List<String> conflicts = detectConflicts();
         String bar = C + "+====================================================================+" + R + "\n";
         String sep = C + "+--------------------------------------------------------------------+" + R + "\n";
+        String countsLine = String.format("Total Cases        : %d (Scheduled: %d, Pending: %d, Rescheduled: %d)",
+                totalCases, scheduled, pending, rescheduled);
+        String closedLine = String.format("Closed / Avg Score : Completed: %d, Cancelled: %d | Avg Urgency: %.2f",
+                completed, cancelled, avgUrgency);
+
         return new StringBuilder("\n" + bar)
                 .append(C + "| " + B + W + String.format("%-66s", "COURT SCHEDULING STATISTICS") + C + " |" + R + "\n")
                 .append(sep)
                 .append(C + "| " + W
                         + String.format("Total Cases        : %d %s(Scheduled: %d, Pending: %d, Rescheduled: %d)",
                                 totalCases, D, scheduled, pending, rescheduled)
-                        + " ".repeat(
-                                Math.max(0,
-                                        66 - String.format(
-                                                "Total Cases        : %d (Scheduled: %d, Pending: %d, Rescheduled: %d)",
-                                                totalCases, scheduled, pending, rescheduled).length()))
+                        + " ".repeat(Math.max(0, 66 - countsLine.length()))
+                        + C + " |" + R + "\n")
+                .append(C + "| " + D + closedLine + " ".repeat(Math.max(0, 66 - closedLine.length()))
                         + C + " |" + R + "\n")
                 .append(C + "| " + R
                         + String.format("High Priority Cases: %s%d / %d%s scheduled%s", BC, urgentDone, urgentTotal, R,
@@ -531,6 +530,31 @@ public class CourtManager {
             sb.append("|" + R + "\n");
         }
         return sb.append(line).toString();
+    }
+
+    // --- Stream Search, Filter & Paginated Explorer ---
+
+    public PageResult<Case> searchCases(String keyword, CaseType typeFilter, Priority priorityFilter,
+                                        CaseStatus statusFilter, int page, int pageSize) {
+        String kw = (keyword == null) ? "" : keyword.trim().toLowerCase();
+        List<Case> filtered = cases.stream()
+                .filter(c -> kw.isEmpty()
+                        || c.getCaseId().toLowerCase().contains(kw)
+                        || c.getTitle().toLowerCase().contains(kw)
+                        || c.getCaseDetails().toLowerCase().contains(kw))
+                .filter(c -> typeFilter == null || c.getCaseType() == typeFilter)
+                .filter(c -> priorityFilter == null || c.getPriority() == priorityFilter)
+                .filter(c -> statusFilter == null || c.getStatus() == statusFilter)
+                .sorted()
+                .collect(Collectors.toList());
+        return PageResult.fromList(filtered, page, pageSize);
+    }
+
+    public List<CaseType> getDistinctActiveCaseTypes() {
+        return cases.stream()
+                .map(Case::getCaseType)
+                .distinct()
+                .collect(Collectors.toList());
     }
 
     // --- Recent Activity Log (Deque + LinkedHashMap) ---

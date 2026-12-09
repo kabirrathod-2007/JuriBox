@@ -40,7 +40,7 @@ public class Main {
         boolean running = true;
         while (running) {
             printMenu();
-            System.out.print(BC + "> Enter choice (1-12): " + R);
+            System.out.print(BC + "> Enter choice (1-13): " + R);
             if (!scanner.hasNextLine()) break;
 
             String choiceStr = scanner.nextLine().trim();
@@ -56,15 +56,16 @@ public class Main {
                     case 7: handleDailySchedule(); break;
                     case 8: handleReschedule(); break;
                     case 9: handleSimulation(); break;
-                    case 10: handleManageCase(); break;
-                    case 11: handleActivityAndDates(); break;
-                    case 12:
+                    case 10: handleSearchAndPaginate(); break;
+                    case 11: handleManageCase(); break;
+                    case 12: handleActivityAndDates(); break;
+                    case 13:
                         courtManager.saveData();
                         System.out.println(G + "[SAVED] Schedule exported to file and synchronized with MySQL database. Exiting. Goodbye!" + R);
                         running = false;
                         break;
                     default:
-                        System.out.println(RD + "[ERROR] Please enter a number between 1 and 12." + R);
+                        System.out.println(RD + "[ERROR] Please enter a number between 1 and 13." + R);
                 }
             } catch (NumberFormatException e) {
                 System.out.println(RD + "[ERROR] Invalid input. Enter a valid number." + R);
@@ -88,21 +89,22 @@ public class Main {
         long scheduled = (dbCounts != null) ? dbCounts[2] : all.stream().filter(Case::isScheduled).count();
         int totalJudges = (dbCounts != null) ? dbCounts[3] : courtManager.getAllJudges().size();
         int totalRooms = (dbCounts != null) ? dbCounts[4] : courtManager.getAllCourtrooms().size();
-        String bar = C + "+==================================================================+" + R;
-        String sep = C + "+------------------------------------------------------------------+" + R;
+        String bar = C + "+======================================================================+" + R;
+        String sep = C + "+----------------------------------------------------------------------+" + R;
         String stats = String.format("Cases: %d | Pending: %d | Scheduled: %d | Judges: %d | Rooms: %d",
                 totalCases, pendingCases, scheduled, totalJudges, totalRooms);
-        System.out.printf("\n%s\n%s| %s%-64s%s |\n%s| %s%-64s%s |\n%s\n", bar, C, B + W, "COURT SCHEDULER MENU", C, C, D, stats, C, sep);
+        System.out.printf("\n%s\n%s| %s%-68s%s |\n%s| %s%-68s%s |\n%s\n", bar, C, B + W, "COURT SCHEDULER MENU", C, C, D, stats, C, sep);
         String[][] rows = {
-                {" 1.", "Add New Case", " 7.", "Daily Schedule & 2D Grid"},
-                {" 2.", "View All Cases", " 8.", "Reschedule a Case"},
-                {" 3.", "Add Judge", " 9.", "Live Court Simulation"},
-                {" 4.", "Add Courtroom", "10.", "Manage Case (Edit/Done/Del)"},
-                {" 5.", "View Judges & Courtrooms", "11.", "Activity Log & Court Dates"},
-                {" 6.", "Schedule Cases Automatically", "12.", "Save & Exit"}
+                {" 1.", "Add New Case", " 8.", "Reschedule a Case"},
+                {" 2.", "View All Cases", " 9.", "Live Court Simulation"},
+                {" 3.", "Add Judge", "10.", "Search & Filter Cases (Paged)"},
+                {" 4.", "Add Courtroom", "11.", "Manage Case (Edit/Done/Del)"},
+                {" 5.", "View Judges & Courtrooms", "12.", "Activity Log & Court Dates"},
+                {" 6.", "Schedule Cases Automatically", "13.", "Save & Exit"},
+                {" 7.", "Daily Schedule & 2D Grid", "   ", ""}
         };
         for (String[] r : rows) {
-            System.out.printf(C + "| " + BC + "%s " + W + "%-26s" + C + "| " + BC + "%s " + W + "%-29s" + C + "|" + R + "\n", r[0], r[1], r[2], r[3]);
+            System.out.printf(C + "| " + BC + "%s " + W + "%-28s" + C + "| " + BC + "%s " + W + "%-31s" + C + "|" + R + "\n", r[0], r[1], r[2], r[3]);
         }
         System.out.println(bar);
     }
@@ -284,6 +286,45 @@ public class Main {
         String date = scanner.nextLine().trim();
         if (date.isEmpty()) date = defaultDate;
         courtManager.simulateCourtDay(date, 400);
+    }
+
+    private static void handleSearchAndPaginate() {
+        System.out.println("\n" + B + BC + ">> STREAM CASE SEARCH & PAGINATED EXPLORER" + R);
+        System.out.println(D + "  Active case types in docket: " + courtManager.getDistinctActiveCaseTypes() + R);
+        System.out.print(BC + "> Keyword (ID/title/details, blank for all): " + R);
+        String kw = scanner.nextLine().trim();
+        System.out.print(BC + "> Filter Type (CIVIL/CRIMINAL/PROPERTY, blank for all): " + R);
+        String typeStr = scanner.nextLine().trim();
+        CaseType typeFilter = typeStr.isEmpty() ? null : CaseType.fromString(typeStr);
+
+        System.out.print(BC + "> Filter Priority (HIGH/MEDIUM/LOW, blank for all): " + R);
+        String priStr = scanner.nextLine().trim();
+        Priority priFilter = priStr.isEmpty() ? null : Priority.fromString(priStr);
+
+        System.out.print(BC + "> Filter Status (PENDING/SCHEDULED/RESCHEDULED/COMPLETED/CANCELLED, blank for all): " + R);
+        String stStr = scanner.nextLine().trim();
+        CaseStatus statusFilter = stStr.isEmpty() ? null : CaseStatus.fromString(stStr);
+
+        int page = 1;
+        final int pageSize = 4;
+        while (true) {
+            PageResult<Case> result = courtManager.searchCases(kw, typeFilter, priFilter, statusFilter, page, pageSize);
+            System.out.printf("%n%sShowing Page %d/%d (%d total match(es))%s%n",
+                    BC, result.getPageNumber(), result.getTotalPages(), result.getTotalItems(), R);
+            if (result.getItems().isEmpty()) {
+                System.out.println(D + "  No matching cases." + R);
+                break;
+            }
+            for (Case c : result.getItems()) {
+                System.out.println("  " + c + " | Score: " + String.format("%.2f", c.calculateUrgencyScore()));
+            }
+            if (!result.hasNext() && !result.hasPrevious()) break;
+            System.out.print(D + "  [N]ext, [P]rev, or ENTER to return: " + R);
+            String nav = scanner.nextLine().trim().toUpperCase();
+            if ("N".equals(nav) && result.hasNext()) page++;
+            else if ("P".equals(nav) && result.hasPrevious()) page--;
+            else break;
+        }
     }
 
     private static void handleManageCase() throws EntityNotFoundException {
