@@ -238,27 +238,34 @@ public class Main {
     }
 
     private static void handleDailySchedule() {
-        System.out.print(BC + "> Enter Date (YYYY-MM-DD, e.g. 2026-11-10): " + R);
+        String defaultDate = courtManager.getDefaultCourtDate();
+        System.out.println(D + "  Available court dates: " + String.join(", ", courtManager.getCourtDates()) + R);
+        System.out.print(BC + "> Enter Date (YYYY-MM-DD, default " + defaultDate + "): " + R);
         String date = scanner.nextLine().trim();
-        if (date.isEmpty()) date = "2026-11-10";
+        if (date.isEmpty()) date = defaultDate;
         System.out.print(courtManager.formatDailySchedule(date));
         System.out.print(courtManager.getFormattedStatistics());
     }
 
     private static void handleReschedule() throws EntityNotFoundException, CourtSchedulingException {
+        String defaultDate = courtManager.getDefaultCourtDate();
         System.out.print(BC + "> Enter Case ID to reschedule: " + R);
         String caseId = scanner.nextLine().trim().toUpperCase();
-        System.out.print(BC + "> Enter Target Date (YYYY-MM-DD): " + R);
+        System.out.println(D + "  Available court dates: " + String.join(", ", courtManager.getCourtDates()) + R);
+        System.out.print(BC + "> Enter Target Date (YYYY-MM-DD, default " + defaultDate + "): " + R);
         String date = scanner.nextLine().trim();
-        System.out.print(BC + "> Enter New Start Slot (1-6): " + R);
+        if (date.isEmpty()) date = defaultDate;
+        System.out.print(BC + "> Enter New Start Slot (1-" + CourtManager.MAX_DAILY_SLOTS + "): " + R);
         Schedule updated = courtManager.rescheduleCase(caseId, date, Integer.parseInt(scanner.nextLine().trim()), null, null);
         System.out.println(G + "[OK] Case rescheduled: " + updated + R);
     }
 
     private static void handleSimulation() {
-        System.out.print(BC + "> Enter date to simulate (default 2026-11-10): " + R);
+        String defaultDate = courtManager.getDefaultCourtDate();
+        System.out.println(D + "  Available court dates: " + String.join(", ", courtManager.getCourtDates()) + R);
+        System.out.print(BC + "> Enter date to simulate (default " + defaultDate + "): " + R);
         String date = scanner.nextLine().trim();
-        if (date.isEmpty()) date = "2026-11-10";
+        if (date.isEmpty()) date = defaultDate;
         courtManager.simulateCourtDay(date, 400);
     }
 }

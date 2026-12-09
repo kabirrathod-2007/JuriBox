@@ -7,6 +7,9 @@ import juribox.model.Case.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 
 /*
@@ -49,9 +52,53 @@ public class CourtManager {
         this.databaseManager = new DatabaseManager(dataDirectory);
         this.courtSimulation = new CourtSimulation();
 
-        this.courtDates.add("2026-11-10");
-        this.courtDates.add("2026-11-11");
-        this.courtDates.add("2026-11-12");
+        initializeDefaultCourtDates(3);
+    }
+
+    private void initializeDefaultCourtDates(int count) {
+        LocalDate cursor = LocalDate.now();
+        while (courtDates.size() < count) {
+            if (cursor.getDayOfWeek() != DayOfWeek.SUNDAY) {
+                courtDates.add(cursor.toString());
+            }
+            cursor = cursor.plusDays(1);
+        }
+    }
+
+    public boolean addCourtDate(String dateStr) {
+        if (dateStr == null || dateStr.trim().isEmpty()) {
+            throw new IllegalArgumentException("Court date cannot be empty (expected YYYY-MM-DD).");
+        }
+        LocalDate parsed;
+        try {
+            parsed = LocalDate.parse(dateStr.trim());
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException("Invalid date format '" + dateStr + "'. Expected YYYY-MM-DD.");
+        }
+        if (parsed.getDayOfWeek() == DayOfWeek.SUNDAY) {
+            throw new IllegalArgumentException("Court is closed on Sundays (" + parsed + ").");
+        }
+        String normalized = parsed.toString();
+        if (courtDates.contains(normalized)) {
+            return false;
+        }
+        courtDates.add(normalized);
+        Collections.sort(courtDates);
+        for (Judge j : judgeMap.values()) {
+            if (j.getAvailableSlotsForDate(normalized).isEmpty()) {
+                j.setDefaultAvailability(normalized, MAX_DAILY_SLOTS);
+            }
+        }
+        for (Courtroom cr : courtroomMap.values()) {
+            if (cr.getAvailableSlotsForDate(normalized).isEmpty()) {
+                cr.setDefaultAvailability(normalized, MAX_DAILY_SLOTS);
+            }
+        }
+        return true;
+    }
+
+    public String getDefaultCourtDate() {
+        return courtDates.isEmpty() ? LocalDate.now().toString() : courtDates.get(0);
     }
 
     // --- Case Management ---
@@ -170,9 +217,11 @@ public class CourtManager {
                 : oldRoom;
 
         int duration = c.getDurationSlots();
+        addCourtDate(newDate);
+        String normalizedDate = LocalDate.parse(newDate.trim()).toString();
 
         conflictChecker.validateAssignment(
-                c, judge, room, newDate, newStartSlot, duration,
+                c, judge, room, normalizedDate, newStartSlot, duration,
                 schedules, oldSchedule.getScheduleId(), MAX_DAILY_SLOTS);
 
         if (oldJudge != null) {
@@ -184,13 +233,13 @@ public class CourtManager {
                     oldSchedule.getScheduleId());
         }
 
-        oldSchedule.setDate(newDate);
+        oldSchedule.setDate(normalizedDate);
         oldSchedule.setStartSlot(newStartSlot);
         oldSchedule.setJudgeId(judge.getJudgeId());
         oldSchedule.setCourtroomId(room.getCourtroomId());
 
-        judge.bookSlots(newDate, newStartSlot, duration, oldSchedule.getScheduleId());
-        room.bookSlots(newDate, newStartSlot, duration, oldSchedule.getScheduleId());
+        judge.bookSlots(normalizedDate, newStartSlot, duration, oldSchedule.getScheduleId());
+        room.bookSlots(normalizedDate, newStartSlot, duration, oldSchedule.getScheduleId());
 
         c.setStatus(CaseStatus.RESCHEDULED);
 
@@ -413,12 +462,24 @@ public class CourtManager {
         }
         for (Schedule s : databaseManager.loadSchedules()) {
             schedules.add(s);
+            if (!courtDates.contains(s.getDate())) {
+                courtDates.add(s.getDate());
+                Collections.sort(courtDates);
+            }
             Judge j = judgeMap.get(s.getJudgeId());
-            if (j != null)
+            if (j != null) {
+                if (j.getAvailableSlotsForDate(s.getDate()).isEmpty()) {
+                    j.setDefaultAvailability(s.getDate(), MAX_DAILY_SLOTS);
+                }
                 j.bookSlots(s.getDate(), s.getStartSlot(), s.getDurationSlots(), s.getScheduleId());
+            }
             Courtroom cr = courtroomMap.get(s.getCourtroomId());
-            if (cr != null)
+            if (cr != null) {
+                if (cr.getAvailableSlotsForDate(s.getDate()).isEmpty()) {
+                    cr.setDefaultAvailability(s.getDate(), MAX_DAILY_SLOTS);
+                }
                 cr.bookSlots(s.getDate(), s.getStartSlot(), s.getDurationSlots(), s.getScheduleId());
+            }
         }
     }
 
