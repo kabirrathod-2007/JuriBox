@@ -105,30 +105,60 @@ public class Main {
         System.out.print(BC + "> Enter Case Title: " + R);
         String title = scanner.nextLine().trim();
         System.out.print(BC + "> Case Type (1. Civil, 2. Criminal, 3. Property): " + R);
-        int t = Integer.parseInt(scanner.nextLine().trim());
-        CaseType type = (t == 1) ? CaseType.CIVIL : (t == 2) ? CaseType.CRIMINAL : CaseType.PROPERTY;
+        CaseType type = parseCaseTypeChoice(scanner.nextLine().trim());
 
         System.out.print(BC + "> Priority (1. High, 2. Medium, 3. Low): " + R);
-        int p = Integer.parseInt(scanner.nextLine().trim());
-        Priority priority = (p == 1) ? Priority.HIGH : (p == 2) ? Priority.MEDIUM : Priority.LOW;
+        Priority priority = parsePriorityChoice(scanner.nextLine().trim());
 
-        System.out.print(BC + "> Duration in slots (1-6): " + R);
+        System.out.print(BC + "> Duration in slots (1-" + CourtManager.MAX_DAILY_SLOTS + "): " + R);
         int dur = Integer.parseInt(scanner.nextLine().trim());
+        if (dur < 1 || dur > CourtManager.MAX_DAILY_SLOTS) {
+            throw new IllegalArgumentException("Duration must be between 1 and " + CourtManager.MAX_DAILY_SLOTS + " slots.");
+        }
 
         Case c;
         if (type == CaseType.CIVIL) {
             System.out.print(BC + "> Claim amount ($): " + R);
-            c = new CivilCase(id, title, priority, dur, Double.parseDouble(scanner.nextLine().trim()), false);
+            double claim = Double.parseDouble(scanner.nextLine().trim());
+            if (claim < 0) {
+                throw new IllegalArgumentException("Claim amount cannot be negative.");
+            }
+            System.out.print(BC + "> Has mediation been attempted? (Y/N): " + R);
+            boolean mediation = scanner.nextLine().trim().equalsIgnoreCase("Y");
+            c = new CivilCase(id, title, priority, dur, claim, mediation);
         } else if (type == CaseType.CRIMINAL) {
             System.out.print(BC + "> Is accused in custody? (Y/N): " + R);
             boolean inCustody = scanner.nextLine().trim().equalsIgnoreCase("Y");
-            c = new CriminalCase(id, title, priority, dur, inCustody, inCustody);
+            System.out.print(BC + "> Is it a violent offense? (Y/N): " + R);
+            boolean violent = scanner.nextLine().trim().equalsIgnoreCase("Y");
+            c = new CriminalCase(id, title, priority, dur, inCustody, violent);
         } else {
             System.out.print(BC + "> Property location: " + R);
-            c = new PropertyCase(id, title, priority, dur, scanner.nextLine().trim(), false);
+            String location = scanner.nextLine().trim();
+            System.out.print(BC + "> Is an injunction/stay requested? (Y/N): " + R);
+            boolean injunction = scanner.nextLine().trim().equalsIgnoreCase("Y");
+            c = new PropertyCase(id, title, priority, dur, location, injunction);
         }
         courtManager.addCase(c);
         System.out.println(G + "[OK] Case " + id + " registered as PENDING." + R);
+    }
+
+    private static CaseType parseCaseTypeChoice(String input) {
+        switch (Integer.parseInt(input)) {
+            case 1: return CaseType.CIVIL;
+            case 2: return CaseType.CRIMINAL;
+            case 3: return CaseType.PROPERTY;
+            default: throw new IllegalArgumentException("Choose 1 (Civil), 2 (Criminal), or 3 (Property).");
+        }
+    }
+
+    private static Priority parsePriorityChoice(String input) {
+        switch (Integer.parseInt(input)) {
+            case 1: return Priority.HIGH;
+            case 2: return Priority.MEDIUM;
+            case 3: return Priority.LOW;
+            default: throw new IllegalArgumentException("Choose 1 (High), 2 (Medium), or 3 (Low).");
+        }
     }
 
     private static void handleViewCases() {
@@ -158,8 +188,7 @@ public class Main {
         System.out.print(BC + "> Enter Judge Full Name: " + R);
         String name = scanner.nextLine().trim();
         System.out.print(BC + "> Specialization (1. Civil, 2. Criminal, 3. Property): " + R);
-        int s = Integer.parseInt(scanner.nextLine().trim());
-        CaseType spec = (s == 1) ? CaseType.CIVIL : (s == 2) ? CaseType.CRIMINAL : CaseType.PROPERTY;
+        CaseType spec = parseCaseTypeChoice(scanner.nextLine().trim());
         courtManager.addJudge(new Judge(id, name, spec));
         System.out.println(G + "[OK] Judge " + name + " (" + id + ") registered in " + spec.getDisplayName() + "." + R);
     }
