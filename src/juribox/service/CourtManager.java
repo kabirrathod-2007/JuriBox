@@ -36,6 +36,7 @@ public class CourtManager {
 
     private final Scheduler scheduler;
     private final ConflictChecker conflictChecker;
+    private final String dataDirectory;
     private final String exportFilePath;
     private final DatabaseManager databaseManager;
     private final CourtSimulation courtSimulation;
@@ -56,6 +57,7 @@ public class CourtManager {
         if (!dir.exists()) {
             dir.mkdirs();
         }
+        this.dataDirectory = dataDirectory;
         this.exportFilePath = dataDirectory + "/schedule_export.txt";
         this.databaseManager = new DatabaseManager(dataDirectory);
         this.courtSimulation = new CourtSimulation();
@@ -600,6 +602,7 @@ public class CourtManager {
 
     public synchronized void saveData() throws IOException {
         exportSchedule(new ArrayList<>(schedules));
+        exportToCsv();
         try {
             saveToDatabase();
         } catch (SQLException e) {
@@ -610,9 +613,262 @@ public class CourtManager {
     public synchronized void loadData() throws IOException {
         try {
             loadFromDatabase();
+            if (!cases.isEmpty() || !judgeMap.isEmpty() || !courtroomMap.isEmpty()) {
+                return;
+            }
         } catch (SQLException e) {
             System.err.println("[DATABASE LOAD WARNING] " + e.getMessage());
         }
+        importFromCsv();
+    }
+
+    public void exportToCsv() throws IOException {
+        writeJudgesCsv(new File(dataDirectory, "judges.csv"));
+        writeCourtroomsCsv(new File(dataDirectory, "courtrooms.csv"));
+        writeCasesCsv(new File(dataDirectory, "cases.csv"));
+        writeSchedulesCsv(new File(dataDirectory, "schedules.csv"));
+    }
+
+    private void writeJudgesCsv(File file) throws IOException {
+        try (PrintWriter pw = new PrintWriter(new BufferedWriter(new FileWriter(file, StandardCharsets.UTF_8)))) {
+            pw.println("judge_id,name,specialization");
+            for (Judge j : judgeMap.values()) {
+                pw.printf("%s,%s,%s%n", escapeCsv(j.getJudgeId()), escapeCsv(j.getName()), j.getSpecialization().name());
+            }
+        }
+    }
+
+    private void writeCourtroomsCsv(File file) throws IOException {
+        try (PrintWriter pw = new PrintWriter(new BufferedWriter(new FileWriter(file, StandardCharsets.UTF_8)))) {
+            pw.println("courtroom_id,room_name,high_security");
+            for (Courtroom cr : courtroomMap.values()) {
+                pw.printf("%s,%s,%b%n", escapeCsv(cr.getCourtroomId()), escapeCsv(cr.getRoomName()), cr.isHighSecurity());
+            }
+        }
+    }
+
+    private void writeCasesCsv(File file) throws IOException {
+        try (PrintWriter pw = new PrintWriter(new BufferedWriter(new FileWriter(file, StandardCharsets.UTF_8)))) {
+            pw.println("case_id,title,case_type,priority,duration_slots,required_specialization,status,assigned_schedule_id,attr1,attr2");
+            for (Case c : cases) {
+                String attr1 = "";
+                String attr2 = "";
+                if (c instanceof CivilCase) {
+                    CivilCase civil = (CivilCase) c;
+                    attr1 = String.valueOf(civil.getDisputeAmount());
+                    attr2 = String.valueOf(civil.isMediationAttempted());
+                } else if (c instanceof CriminalCase) {
+                    CriminalCase crim = (CriminalCase) c;
+                    attr1 = String.valueOf(crim.isInCustody());
+                    attr2 = String.valueOf(crim.isViolentOffense());
+                } else if (c instanceof PropertyCase) {
+                    PropertyCase prop = (PropertyCase) c;
+                    attr1 = prop.getPropertyLocation();
+                    attr2 = String.valueOf(prop.isInjunctionRequested());
+                }
+                pw.printf("%s,%s,%s,%s,%d,%s,%s,%s,%s,%s%n",
+                        escapeCsv(c.getCaseId()), escapeCsv(c.getTitle()), c.getCaseType().name(),
+                        c.getPriority().name(), c.getDurationSlots(), c.getRequiredSpecialization().name(),
+                        c.getStatus().name(), escapeCsv(c.getAssignedScheduleId() == null ? "" : c.getAssignedScheduleId()),
+                        escapeCsv(attr1), escapeCsv(attr2));
+            }
+        }
+    }
+
+    private void writeSchedulesCsv(File file) throws IOException {
+        try (PrintWriter pw = new PrintWriter(new BufferedWriter(new FileWriter(file, StandardCharsets.UTF_8)))) {
+            pw.println("schedule_id,case_id,judge_id,courtroom_id,date,start_slot,duration_slots");
+            for (Schedule s : schedules) {
+                pw.printf("%s,%s,%s,%s,%s,%d,%d%n",
+                        escapeCsv(s.getScheduleId()), escapeCsv(s.getCaseId()), escapeCsv(s.getJudgeId()),
+                        escapeCsv(s.getCourtroomId()), escapeCsv(s.getDate()), s.getStartSlot(), s.getDurationSlots());
+            }
+        }
+    }
+
+    public synchronized int importFromCsv() throws IOException {
+        File judgesFile = new File(dataDirectory, "judges.csv");
+        File roomsFile = new File(dataDirectory, "courtrooms.csv");
+        File casesFile = new File(dataDirectory, "cases.csv");
+        File schedulesFile = new File(dataDirectory, "schedules.csv");
+        if (!judgesFile.exists() && !roomsFile.exists() && !casesFile.exists()) {
+            return 0;
+        }
+
+        cases.clear();
+        caseMap.clear();
+        judgeMap.clear();
+        courtroomMap.clear();
+        schedules.clear();
+
+        int loadedCount = 0;
+        if (judgesFile.exists()) {
+            for (List<String> row : readCsvRows(judgesFile)) {
+                if (row.size() < 3) continue;
+                try {
+                    Judge j = new Judge(row.get(0), row.get(1), CaseType.fromString(row.get(2)));
+                    judgeMap.put(j.getJudgeId(), j);
+                    for (String d : courtDates) j.setDefaultAvailability(d, MAX_DAILY_SLOTS);
+                    loadedCount++;
+                } catch (RuntimeException e) {
+                    System.err.println("[CSV WARNING] Skipped judge row: " + e.getMessage());
+                }
+            }
+        }
+
+        if (roomsFile.exists()) {
+            for (List<String> row : readCsvRows(roomsFile)) {
+                if (row.size() < 3) continue;
+                try {
+                    Courtroom cr = new Courtroom(row.get(0), row.get(1), Boolean.parseBoolean(row.get(2)));
+                    courtroomMap.put(cr.getCourtroomId(), cr);
+                    for (String d : courtDates) cr.setDefaultAvailability(d, MAX_DAILY_SLOTS);
+                    loadedCount++;
+                } catch (RuntimeException e) {
+                    System.err.println("[CSV WARNING] Skipped courtroom row: " + e.getMessage());
+                }
+            }
+        }
+
+        if (casesFile.exists()) {
+            for (List<String> row : readCsvRows(casesFile)) {
+                if (row.size() < 10) continue;
+                try {
+                    String id = row.get(0);
+                    String title = row.get(1);
+                    CaseType type = CaseType.fromString(row.get(2));
+                    Priority priority = Priority.fromString(row.get(3));
+                    int duration = Integer.parseInt(row.get(4));
+                    CaseType spec = CaseType.fromString(row.get(5));
+                    CaseStatus status = CaseStatus.fromString(row.get(6));
+                    String schedId = row.get(7).isEmpty() ? null : row.get(7);
+
+                    Case c;
+                    if (type == CaseType.CIVIL) {
+                        c = new CivilCase(id, title, priority, duration, Double.parseDouble(row.get(8)), Boolean.parseBoolean(row.get(9)));
+                    } else if (type == CaseType.CRIMINAL) {
+                        c = new CriminalCase(id, title, priority, duration, Boolean.parseBoolean(row.get(8)), Boolean.parseBoolean(row.get(9)));
+                    } else {
+                        c = new PropertyCase(id, title, priority, duration, row.get(8), Boolean.parseBoolean(row.get(9)));
+                    }
+                    c.setRequiredSpecialization(spec);
+                    c.setStatus(status);
+                    c.setAssignedScheduleId(schedId);
+                    cases.add(c);
+                    caseMap.put(c.getCaseId(), c);
+                    loadedCount++;
+                } catch (RuntimeException e) {
+                    System.err.println("[CSV WARNING] Skipped case row: " + e.getMessage());
+                }
+            }
+        }
+
+        if (schedulesFile.exists()) {
+            for (List<String> row : readCsvRows(schedulesFile)) {
+                if (row.size() < 7) continue;
+                try {
+                    Schedule s = new Schedule(row.get(0), row.get(1), row.get(2), row.get(3),
+                            row.get(4), Integer.parseInt(row.get(5)), Integer.parseInt(row.get(6)));
+                    registerLoadedSchedule(s);
+                    loadedCount++;
+                } catch (RuntimeException e) {
+                    System.err.println("[CSV WARNING] Skipped schedule row: " + e.getMessage());
+                }
+            }
+        }
+        syncScheduleIdCounter();
+        recordActivity("CSV", "Loaded " + loadedCount + " record(s) from CSV files");
+        return loadedCount;
+    }
+
+    private List<List<String>> readCsvRows(File file) throws IOException {
+        List<List<String>> rows = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(new FileReader(file, StandardCharsets.UTF_8))) {
+            String line;
+            boolean header = true;
+            while ((line = reader.readLine()) != null) {
+                if (header) {
+                    header = false;
+                    continue;
+                }
+                if (!line.trim().isEmpty()) {
+                    rows.add(parseCsvLine(line));
+                }
+            }
+        }
+        return rows;
+    }
+
+    private static String escapeCsv(String value) {
+        if (value == null) return "";
+        if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
+            return "\"" + value.replace("\"", "\"\"") + "\"";
+        }
+        return value;
+    }
+
+    private static List<String> parseCsvLine(String line) {
+        List<String> fields = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char ch = line.charAt(i);
+            if (inQuotes) {
+                if (ch == '"' && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    current.append('"');
+                    i++;
+                } else if (ch == '"') {
+                    inQuotes = false;
+                } else {
+                    current.append(ch);
+                }
+            } else if (ch == '"') {
+                inQuotes = true;
+            } else if (ch == ',') {
+                fields.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(ch);
+            }
+        }
+        fields.add(current.toString());
+        return fields;
+    }
+
+    private void registerLoadedSchedule(Schedule s) {
+        schedules.add(s);
+        if (!courtDates.contains(s.getDate())) {
+            courtDates.add(s.getDate());
+            Collections.sort(courtDates);
+        }
+        Judge j = judgeMap.get(s.getJudgeId());
+        if (j != null) {
+            if (j.getAvailableSlotsForDate(s.getDate()).isEmpty()) {
+                j.setDefaultAvailability(s.getDate(), MAX_DAILY_SLOTS);
+            }
+            j.bookSlots(s.getDate(), s.getStartSlot(), s.getDurationSlots(), s.getScheduleId());
+        }
+        Courtroom cr = courtroomMap.get(s.getCourtroomId());
+        if (cr != null) {
+            if (cr.getAvailableSlotsForDate(s.getDate()).isEmpty()) {
+                cr.setDefaultAvailability(s.getDate(), MAX_DAILY_SLOTS);
+            }
+            cr.bookSlots(s.getDate(), s.getStartSlot(), s.getDurationSlots(), s.getScheduleId());
+        }
+    }
+
+    private void syncScheduleIdCounter() {
+        int maxId = 1000;
+        for (Schedule s : schedules) {
+            String id = s.getScheduleId();
+            if (id.startsWith("SCH-")) {
+                try {
+                    maxId = Math.max(maxId, Integer.parseInt(id.substring(4)));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        scheduler.setScheduleIdCounter(maxId);
     }
 
     /**
@@ -680,26 +936,9 @@ public class CourtManager {
                 cr.setDefaultAvailability(d, MAX_DAILY_SLOTS);
         }
         for (Schedule s : databaseManager.loadSchedules()) {
-            schedules.add(s);
-            if (!courtDates.contains(s.getDate())) {
-                courtDates.add(s.getDate());
-                Collections.sort(courtDates);
-            }
-            Judge j = judgeMap.get(s.getJudgeId());
-            if (j != null) {
-                if (j.getAvailableSlotsForDate(s.getDate()).isEmpty()) {
-                    j.setDefaultAvailability(s.getDate(), MAX_DAILY_SLOTS);
-                }
-                j.bookSlots(s.getDate(), s.getStartSlot(), s.getDurationSlots(), s.getScheduleId());
-            }
-            Courtroom cr = courtroomMap.get(s.getCourtroomId());
-            if (cr != null) {
-                if (cr.getAvailableSlotsForDate(s.getDate()).isEmpty()) {
-                    cr.setDefaultAvailability(s.getDate(), MAX_DAILY_SLOTS);
-                }
-                cr.bookSlots(s.getDate(), s.getStartSlot(), s.getDurationSlots(), s.getScheduleId());
-            }
+            registerLoadedSchedule(s);
         }
+        syncScheduleIdCounter();
     }
 
     // --- Demo Data Seeder ---

@@ -6,6 +6,7 @@ import juribox.model.*;
 import juribox.model.Case.*;
 import juribox.service.*;
 
+import java.io.IOException;
 import java.util.*;
 
 /*
@@ -26,21 +27,34 @@ public class Main {
         if (courtManager.isMySqlConnected()) {
             System.out.println(G + "[JDBC OK] Connected to MySQL database." + R);
         } else {
-            System.out.println(Y + "[JDBC OFFLINE] Running in local persistence mode." + R);
-        }
-        System.out.print(BC + "Load pre-configured demo cases, judges, and rooms? (Y/N, default Y): " + R);
-        if (!scanner.hasNextLine()) return;
-        String initChoice = scanner.nextLine().trim();
-        if (initChoice.isEmpty() || initChoice.equalsIgnoreCase("Y")) {
-            courtManager.seedDemoData();
-            System.out.println(G + "[OK] Demo dataset loaded (3 Judges, 3 Rooms, 6 Cases)." + R);
+            System.out.println(Y + "[JDBC OFFLINE] Running with local file/CSV persistence." + R);
         }
 
-        // [Lakshit - 21 Nov 2026] Interactive Command Dispatcher Loop
+        System.out.println(BC + "Startup Data Source: 1. Load Demo Data  |  2. Load Saved (MySQL/CSV)  |  3. Empty" + R);
+        System.out.print(BC + "> Choose startup mode (1-3, default 1): " + R);
+        if (!scanner.hasNextLine()) return;
+        String initChoice = scanner.nextLine().trim();
+        if (initChoice.isEmpty() || "1".equals(initChoice)) {
+            courtManager.seedDemoData();
+            System.out.println(G + "[OK] Demo dataset loaded (3 Judges, 3 Rooms, 6 Cases)." + R);
+        } else if ("2".equals(initChoice)) {
+            try {
+                courtManager.loadData();
+                System.out.printf(G + "[OK] Loaded %d case(s), %d judge(s), %d courtroom(s).%s%n",
+                        courtManager.getAllCases().size(), courtManager.getAllJudges().size(),
+                        courtManager.getAllCourtrooms().size(), R);
+            } catch (IOException e) {
+                System.out.println(RD + "[WARN] Could not load saved data: " + e.getMessage() + R);
+            }
+        } else {
+            System.out.println(D + "[OK] Starting with empty docket." + R);
+        }
+
+        // [Lakshit - 21 Nov 2026] Interactive 14-Option Command Dispatcher Loop
         boolean running = true;
         while (running) {
             printMenu();
-            System.out.print(BC + "> Enter choice (1-13): " + R);
+            System.out.print(BC + "> Enter choice (1-14): " + R);
             if (!scanner.hasNextLine()) break;
 
             String choiceStr = scanner.nextLine().trim();
@@ -58,14 +72,15 @@ public class Main {
                     case 9: handleSimulation(); break;
                     case 10: handleSearchAndPaginate(); break;
                     case 11: handleManageCase(); break;
-                    case 12: handleActivityAndDates(); break;
-                    case 13:
+                    case 12: handleCsvAndBatchImport(); break;
+                    case 13: handleActivityAndDates(); break;
+                    case 14:
                         courtManager.saveData();
-                        System.out.println(G + "[SAVED] Schedule exported to file and synchronized with MySQL database. Exiting. Goodbye!" + R);
+                        System.out.println(G + "[SAVED] Schedule exported (TXT & CSV) and synchronized with MySQL. Goodbye!" + R);
                         running = false;
                         break;
                     default:
-                        System.out.println(RD + "[ERROR] Please enter a number between 1 and 13." + R);
+                        System.out.println(RD + "[ERROR] Please enter a number between 1 and 14." + R);
                 }
             } catch (NumberFormatException e) {
                 System.out.println(RD + "[ERROR] Invalid input. Enter a valid number." + R);
@@ -99,9 +114,9 @@ public class Main {
                 {" 2.", "View All Cases", " 9.", "Live Court Simulation"},
                 {" 3.", "Add Judge", "10.", "Search & Filter Cases (Paged)"},
                 {" 4.", "Add Courtroom", "11.", "Manage Case (Edit/Done/Del)"},
-                {" 5.", "View Judges & Courtrooms", "12.", "Activity Log & Court Dates"},
-                {" 6.", "Schedule Cases Automatically", "13.", "Save & Exit"},
-                {" 7.", "Daily Schedule & 2D Grid", "   ", ""}
+                {" 5.", "View Judges & Courtrooms", "12.", "CSV Import/Export"},
+                {" 6.", "Schedule Cases Automatically", "13.", "Activity Log & Court Dates"},
+                {" 7.", "Daily Schedule & 2D Grid", "14.", "Save & Exit"}
         };
         for (String[] r : rows) {
             System.out.printf(C + "| " + BC + "%s " + W + "%-28s" + C + "| " + BC + "%s " + W + "%-31s" + C + "|" + R + "\n", r[0], r[1], r[2], r[3]);
@@ -360,6 +375,23 @@ public class Main {
                 break;
             default:
                 throw new IllegalArgumentException("Choose an action between 1 and 4.");
+        }
+    }
+
+    private static void handleCsvAndBatchImport() throws IOException {
+        System.out.println("\n" + B + BC + ">> CSV IMPORT/EXPORT" + R);
+        System.out.println("  1. Export All Data to CSV (data/*.csv)");
+        System.out.println("  2. Import Data from CSV (data/*.csv)");
+        System.out.print(BC + "> Select option (1-2): " + R);
+        int opt = Integer.parseInt(scanner.nextLine().trim());
+        if (opt == 1) {
+            courtManager.exportToCsv();
+            System.out.println(G + "[OK] Exported judges.csv, courtrooms.csv, cases.csv, schedules.csv to data/." + R);
+        } else if (opt == 2) {
+            int count = courtManager.importFromCsv();
+            System.out.println(G + "[OK] Imported " + count + " record(s) from CSV." + R);
+        } else {
+            throw new IllegalArgumentException("Choose 1 or 2.");
         }
     }
 
