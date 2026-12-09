@@ -187,7 +187,11 @@ public class CourtManager {
     // --- Scheduling Operations ---
 
     public List<Schedule> schedulePendingCases() {
-        return scheduler.schedulePendingCases(cases, judgeMap, courtroomMap, schedules, courtDates, MAX_DAILY_SLOTS);
+        return schedulePendingCases(new SchedulingStrategy.UrgencyFirstStrategy());
+    }
+
+    public List<Schedule> schedulePendingCases(SchedulingStrategy strategy) {
+        return scheduler.schedulePendingCases(cases, judgeMap, courtroomMap, schedules, courtDates, MAX_DAILY_SLOTS, strategy);
     }
 
     public Schedule rescheduleCase(String caseId, String newDate, int newStartSlot,

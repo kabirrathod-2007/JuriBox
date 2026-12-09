@@ -222,8 +222,16 @@ public class Main {
     }
 
     private static void handleAutoSchedule() {
-        System.out.println("\n" + B + BC + ">> AUTO-SCHEDULER" + R + "\n" + D + "Running auto-scheduler..." + R);
-        List<Schedule> scheduled = courtManager.schedulePendingCases();
+        System.out.println("\n" + B + BC + ">> AUTO-SCHEDULER" + R);
+        System.out.println("  1. Urgency-First (Priority & Polymorphic Score)");
+        System.out.println("  2. Throughput-First (Shortest Hearing First)");
+        System.out.print(BC + "> Select strategy (1-2, default 1): " + R);
+        String choice = scanner.nextLine().trim();
+        SchedulingStrategy strategy = "2".equals(choice)
+                ? new SchedulingStrategy.ShortestDurationStrategy()
+                : new SchedulingStrategy.UrgencyFirstStrategy();
+        System.out.println(D + "Running auto-scheduler (" + strategy.getStrategyName() + ")..." + R);
+        List<Schedule> scheduled = courtManager.schedulePendingCases(strategy);
         System.out.printf(G + "[OK] Successfully scheduled %d case(s)!" + R + "\n", scheduled.size());
         for (Schedule s : scheduled) System.out.println("  " + BC + s + R);
 
