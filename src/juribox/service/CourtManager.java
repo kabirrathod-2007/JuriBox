@@ -479,6 +479,60 @@ public class CourtManager {
         return D + "[" + (pct >= 90 ? RD : pct >= 70 ? Y : G) + "#".repeat(f) + D + "-".repeat(20 - f) + "]" + R;
     }
 
+    // --- 2D Array Courtroom x Time-Slot Timetable Grid ---
+
+    public String[][] buildTimetableMatrix(String date) {
+        List<Courtroom> rooms = getAllCourtrooms();
+        String[][] matrix = new String[rooms.size()][MAX_DAILY_SLOTS];
+        for (int r = 0; r < rooms.size(); r++) {
+            Arrays.fill(matrix[r], "[FREE]");
+        }
+
+        Map<String, Integer> roomRowIndex = new HashMap<>();
+        for (int r = 0; r < rooms.size(); r++) {
+            roomRowIndex.put(rooms.get(r).getCourtroomId(), r);
+        }
+
+        for (Schedule s : getDailySchedule(date)) {
+            Integer row = roomRowIndex.get(s.getCourtroomId());
+            if (row == null) continue;
+            for (int slot = s.getStartSlot(); slot <= s.getEndSlot(); slot++) {
+                int col = slot - 1;
+                if (col >= 0 && col < MAX_DAILY_SLOTS) {
+                    matrix[row][col] = s.getCaseId();
+                }
+            }
+        }
+        return matrix;
+    }
+
+    public String formatTimetableGrid(String date) {
+        List<Courtroom> rooms = getAllCourtrooms();
+        if (rooms.isEmpty()) {
+            return D + "No courtrooms registered." + R + "\n";
+        }
+        String[][] matrix = buildTimetableMatrix(date);
+        String line = C + "+------------+----------+----------+----------+----------+----------+----------+" + R + "\n";
+        StringBuilder sb = new StringBuilder("\n" + B + BC + ">> 2D TIMETABLE MATRIX (" + date + ")" + R + "\n")
+                .append(line);
+        sb.append(String.format(
+                C + "| " + B + W + "%-10s " + C + "| " + B + W + "%-8s " + C + "| " + B + W + "%-8s " + C + "| "
+                        + B + W + "%-8s " + C + "| " + B + W + "%-8s " + C + "| " + B + W + "%-8s " + C + "| "
+                        + B + W + "%-8s " + C + "|" + R + "\n",
+                "Room ID", "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Slot 5", "Slot 6")).append(line);
+
+        for (int r = 0; r < rooms.size(); r++) {
+            sb.append(String.format(C + "| " + B + W + "%-10s " + C, rooms.get(r).getCourtroomId()));
+            for (int c = 0; c < MAX_DAILY_SLOTS; c++) {
+                String cell = matrix[r][c];
+                String color = "[FREE]".equals(cell) ? D : G;
+                sb.append(String.format("| " + color + "%-8s " + C, cell));
+            }
+            sb.append("|" + R + "\n");
+        }
+        return sb.append(line).toString();
+    }
+
     // --- Recent Activity Log (Deque + LinkedHashMap) ---
 
     private void recordActivity(String entityId, String description) {

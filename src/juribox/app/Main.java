@@ -94,7 +94,7 @@ public class Main {
                 totalCases, pendingCases, scheduled, totalJudges, totalRooms);
         System.out.printf("\n%s\n%s| %s%-64s%s |\n%s| %s%-64s%s |\n%s\n", bar, C, B + W, "COURT SCHEDULER MENU", C, C, D, stats, C, sep);
         String[][] rows = {
-                {" 1.", "Add New Case", " 7.", "View Daily Schedule"},
+                {" 1.", "Add New Case", " 7.", "Daily Schedule & 2D Grid"},
                 {" 2.", "View All Cases", " 8.", "Reschedule a Case"},
                 {" 3.", "Add Judge", " 9.", "Live Court Simulation"},
                 {" 4.", "Add Courtroom", "10.", "Manage Case (Edit/Done/Del)"},
@@ -260,6 +260,7 @@ public class Main {
         String date = scanner.nextLine().trim();
         if (date.isEmpty()) date = defaultDate;
         System.out.print(courtManager.formatDailySchedule(date));
+        System.out.print(courtManager.formatTimetableGrid(date));
         System.out.print(courtManager.getFormattedStatistics());
     }
 
