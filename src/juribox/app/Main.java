@@ -300,6 +300,7 @@ public class Main {
         System.out.print(BC + "> Enter date to simulate (default " + defaultDate + "): " + R);
         String date = scanner.nextLine().trim();
         if (date.isEmpty()) date = defaultDate;
+        System.out.println(D + "  (Tip: Press ENTER during simulation to interrupt and adjourn early.)" + R);
         courtManager.simulateCourtDay(date, 400);
     }
 
