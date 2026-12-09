@@ -188,8 +188,18 @@ public class SimulatorTest {
             throw new RuntimeException("Inter-thread communication test failed: " + e.getMessage(), e);
         }
 
-        // 13. Test Dynamic Court Dates validation
-        System.out.println("[TEST 13] Testing dynamic court dates and Sunday rejection...");
+        // 13. Test Comparable natural ordering & Dynamic Court Dates validation
+        System.out.println("[TEST 13] Testing Comparable ordering and dynamic court dates...");
+        List<Case> sortedCases = new java.util.ArrayList<>(cm.getAllCases());
+        java.util.Collections.sort(sortedCases);
+        assert sortedCases.get(0).getPriority() == Priority.HIGH : "Highest priority case should sort first via Comparable";
+
+        List<Schedule> sortedSchedules = new java.util.ArrayList<>(cm.getDailySchedule(day1));
+        java.util.Collections.sort(sortedSchedules);
+        for (int i = 1; i < sortedSchedules.size(); i++) {
+            assert sortedSchedules.get(i - 1).compareTo(sortedSchedules.get(i)) <= 0 : "Schedules should sort chronologically";
+        }
+
         boolean sundayRejected = false;
         try {
             cm.addCourtDate("2026-12-13"); // Sunday
@@ -197,7 +207,7 @@ public class SimulatorTest {
             sundayRejected = true;
         }
         assert sundayRejected : "Sunday court date should be rejected";
-        System.out.println("-> PASSED: Dynamic court date validation verified.\n");
+        System.out.println("-> PASSED: Comparable ordering and dynamic court date validation verified.\n");
 
         // Clean up test directory files
         File[] testFiles = testDir.listFiles();

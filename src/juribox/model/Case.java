@@ -8,7 +8,7 @@ import java.util.Objects;
   Date: 10 November 2026 - 11 November 2026
   Topic: Abstract Classes, Encapsulation, Polymorphism & Static Nested Enums
  */
-public abstract class Case {
+public abstract class Case implements Comparable<Case> {
     private String caseId;
     private String title;
     private CaseType caseType;
@@ -118,6 +118,21 @@ public abstract class Case {
 
     public boolean isScheduled() {
         return this.status == CaseStatus.SCHEDULED || this.status == CaseStatus.RESCHEDULED;
+    }
+
+    @Override
+    public int compareTo(Case other) {
+        Objects.requireNonNull(other, "Cannot compare to null Case.");
+        int priorityCmp = Integer.compare(other.priority.getWeight(), this.priority.getWeight());
+        if (priorityCmp != 0) return priorityCmp;
+
+        int urgencyCmp = Double.compare(other.calculateUrgencyScore(), this.calculateUrgencyScore());
+        if (urgencyCmp != 0) return urgencyCmp;
+
+        int durationCmp = Integer.compare(this.durationSlots, other.durationSlots);
+        if (durationCmp != 0) return durationCmp;
+
+        return this.caseId.compareTo(other.caseId);
     }
 
     @Override
