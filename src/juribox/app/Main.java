@@ -114,7 +114,7 @@ public class Main {
                 {" 2.", "View All Cases", " 9.", "Live Court Simulation"},
                 {" 3.", "Add Judge", "10.", "Search & Filter Cases (Paged)"},
                 {" 4.", "Add Courtroom", "11.", "Manage Case (Edit/Done/Del)"},
-                {" 5.", "View Judges & Courtrooms", "12.", "CSV Import/Export"},
+                {" 5.", "View Judges & Courtrooms", "12.", "CSV & Batch Import/Export"},
                 {" 6.", "Schedule Cases Automatically", "13.", "Activity Log & Court Dates"},
                 {" 7.", "Daily Schedule & 2D Grid", "14.", "Save & Exit"}
         };
@@ -379,10 +379,11 @@ public class Main {
     }
 
     private static void handleCsvAndBatchImport() throws IOException {
-        System.out.println("\n" + B + BC + ">> CSV IMPORT/EXPORT" + R);
+        System.out.println("\n" + B + BC + ">> CSV & STREAMTOKENIZER IMPORT/EXPORT" + R);
         System.out.println("  1. Export All Data to CSV (data/*.csv)");
         System.out.println("  2. Import Data from CSV (data/*.csv)");
-        System.out.print(BC + "> Select option (1-2): " + R);
+        System.out.println("  3. Bulk Import Cases via StreamTokenizer (text file)");
+        System.out.print(BC + "> Select option (1-3): " + R);
         int opt = Integer.parseInt(scanner.nextLine().trim());
         if (opt == 1) {
             courtManager.exportToCsv();
@@ -390,8 +391,13 @@ public class Main {
         } else if (opt == 2) {
             int count = courtManager.importFromCsv();
             System.out.println(G + "[OK] Imported " + count + " record(s) from CSV." + R);
+        } else if (opt == 3) {
+            System.out.print(BC + "> Enter batch file path (e.g. data/batch_cases.txt): " + R);
+            String path = scanner.nextLine().trim();
+            int imported = courtManager.importCasesWithTokenizer(path);
+            System.out.println(G + "[OK] StreamTokenizer imported " + imported + " case(s)." + R);
         } else {
-            throw new IllegalArgumentException("Choose 1 or 2.");
+            throw new IllegalArgumentException("Choose 1, 2, or 3.");
         }
     }
 

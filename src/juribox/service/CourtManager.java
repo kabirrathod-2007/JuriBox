@@ -167,7 +167,7 @@ public class CourtManager {
             }
         }
         caseMap.remove(c.getCaseId());
-        if (autoSyncDb && databaseManager.isConnected()) {
+        if (autoSyncDb) {
             try {
                 databaseManager.deleteCase(c.getCaseId());
             } catch (SQLException ignored) {
@@ -194,7 +194,7 @@ public class CourtManager {
                 removed++;
             }
         }
-        if (removed > 0 && autoSyncDb && databaseManager.isConnected()) {
+        if (removed > 0 && autoSyncDb) {
             try {
                 databaseManager.deleteSchedulesByCaseId(normalizedCaseId);
             } catch (SQLException ignored) {
@@ -475,11 +475,6 @@ public class CourtManager {
                 .append(bar).toString();
     }
 
-    private static String bar(double pct) {
-        int f = (int) Math.round(Math.max(0, Math.min(100, pct)) / 5.0);
-        return D + "[" + (pct >= 90 ? RD : pct >= 70 ? Y : G) + "#".repeat(f) + D + "-".repeat(20 - f) + "]" + R;
-    }
-
     // --- 2D Array Courtroom x Time-Slot Timetable Grid ---
 
     public String[][] buildTimetableMatrix(String date) {
@@ -589,6 +584,11 @@ public class CourtManager {
         return sb.toString();
     }
 
+    private static String bar(double pct) {
+        int f = (int) Math.round(Math.max(0, Math.min(100, pct)) / 5.0);
+        return D + "[" + (pct >= 90 ? RD : pct >= 70 ? Y : G) + "#".repeat(f) + D + "-".repeat(20 - f) + "]" + R;
+    }
+
     // --- Multithreaded Court Session Simulation ---
 
     public void simulateCourtDay(String date, int delayMs) {
@@ -598,7 +598,7 @@ public class CourtManager {
                 new HashMap<>(caseMap), new HashMap<>(judgeMap), delayMs);
     }
 
-    // --- Persistence (File Streams & JDBC Database) ---
+    // --- Persistence (File Streams, CSV FileReader/FileWriter, StreamTokenizer & JDBC) ---
 
     public synchronized void saveData() throws IOException {
         exportSchedule(new ArrayList<>(schedules));
@@ -781,6 +781,97 @@ public class CourtManager {
         return loadedCount;
     }
 
+    /**
+     * Parses bulk case definitions using StreamTokenizer.
+     * Line format: [CASE_ID] <CIVIL|CRIMINAL|PROPERTY> "<Title>" <HIGH|MEDIUM|LOW> <Slots> <Attr1> <Attr2>
+     */
+    public int importCasesWithTokenizer(String filePath) throws IOException {
+        File file = new File(filePath);
+        if (!file.exists()) {
+            throw new FileNotFoundException("Batch docket file not found: " + filePath);
+        }
+
+        int imported = 0;
+        int nextSeq = cases.size() + 200;
+        try (BufferedReader reader = new BufferedReader(new FileReader(file, StandardCharsets.UTF_8))) {
+            StreamTokenizer st = new StreamTokenizer(reader);
+            st.commentChar('#');
+            st.quoteChar('"');
+            st.eolIsSignificant(true);
+            st.wordChars('_', '_');
+            st.wordChars('-', '-');
+
+            List<String> lineTokens = new ArrayList<>();
+            int token;
+            while ((token = st.nextToken()) != StreamTokenizer.TT_EOF) {
+                if (token == StreamTokenizer.TT_EOL) {
+                    if (!lineTokens.isEmpty()) {
+                        if (tryCreateCaseFromTokens(lineTokens, nextSeq)) {
+                            imported++;
+                            nextSeq++;
+                        }
+                        lineTokens.clear();
+                    }
+                } else if (token == StreamTokenizer.TT_NUMBER) {
+                    if (st.nval == Math.floor(st.nval)) {
+                        lineTokens.add(String.valueOf((long) st.nval));
+                    } else {
+                        lineTokens.add(String.valueOf(st.nval));
+                    }
+                } else if (token == StreamTokenizer.TT_WORD || token == '"') {
+                    lineTokens.add(st.sval);
+                }
+            }
+            if (!lineTokens.isEmpty() && tryCreateCaseFromTokens(lineTokens, nextSeq)) {
+                imported++;
+            }
+        }
+        recordActivity("BATCH", "Imported " + imported + " case(s) via StreamTokenizer");
+        return imported;
+    }
+
+    private boolean tryCreateCaseFromTokens(List<String> tokens, int fallbackSeq) {
+        try {
+            int idx = 0;
+            String caseId;
+            CaseType type;
+            try {
+                type = CaseType.fromString(tokens.get(0));
+                caseId = "C" + fallbackSeq;
+                while (caseMap.containsKey(caseId)) {
+                    caseId = "C" + (++fallbackSeq);
+                }
+                idx = 1;
+            } catch (IllegalArgumentException notType) {
+                if (tokens.size() < 7) return false;
+                caseId = tokens.get(0).toUpperCase();
+                type = CaseType.fromString(tokens.get(1));
+                idx = 2;
+            }
+
+            if (tokens.size() < idx + 5) return false;
+            String title = tokens.get(idx);
+            Priority priority = Priority.fromString(tokens.get(idx + 1));
+            int slots = Integer.parseInt(tokens.get(idx + 2));
+            String attr1 = tokens.get(idx + 3);
+            String attr2 = tokens.get(idx + 4);
+
+            Case c;
+            if (type == CaseType.CIVIL) {
+                c = new CivilCase(caseId, title, priority, slots, Double.parseDouble(attr1), Boolean.parseBoolean(attr2));
+            } else if (type == CaseType.CRIMINAL) {
+                c = new CriminalCase(caseId, title, priority, slots, Boolean.parseBoolean(attr1), Boolean.parseBoolean(attr2));
+            } else {
+                c = new PropertyCase(caseId, title, priority, slots, attr1, Boolean.parseBoolean(attr2));
+            }
+            addCase(c);
+            return true;
+        } catch (Exception e) {
+            System.err.println("[TOKENIZER WARNING] Skipped line " + tokens + ": " + e.getMessage());
+            return false;
+        }
+    }
+
     private List<List<String>> readCsvRows(File file) throws IOException {
         List<List<String>> rows = new ArrayList<>();
         try (BufferedReader reader = new BufferedReader(new FileReader(file, StandardCharsets.UTF_8))) {
@@ -869,6 +960,46 @@ public class CourtManager {
             }
         }
         scheduler.setScheduleIdCounter(maxId);
+    }
+
+    public boolean isMySqlConnected() {
+        return databaseManager.isConnected();
+    }
+
+    public void setAutoSyncDb(boolean autoSyncDb) {
+        this.autoSyncDb = autoSyncDb;
+    }
+
+    private void trySyncCase(Case c) {
+        if (!autoSyncDb || !databaseManager.isConnected()) return;
+        try {
+            databaseManager.saveCase(c);
+        } catch (SQLException ignored) {
+        }
+    }
+
+    private void trySyncJudge(Judge j) {
+        if (!autoSyncDb || !databaseManager.isConnected()) return;
+        try {
+            databaseManager.saveJudge(j);
+        } catch (SQLException ignored) {
+        }
+    }
+
+    private void trySyncCourtroom(Courtroom cr) {
+        if (!autoSyncDb || !databaseManager.isConnected()) return;
+        try {
+            databaseManager.saveCourtroom(cr);
+        } catch (SQLException ignored) {
+        }
+    }
+
+    private void trySyncSchedule(Schedule s) {
+        if (!autoSyncDb || !databaseManager.isConnected()) return;
+        try {
+            databaseManager.saveSchedule(s);
+        } catch (SQLException ignored) {
+        }
     }
 
     /**
@@ -969,45 +1100,5 @@ public class CourtManager {
 
     public int[] getDatabaseMenuCounts() {
         return databaseManager.getMenuCounts();
-    }
-
-    public boolean isMySqlConnected() {
-        return databaseManager.isConnected();
-    }
-
-    public void setAutoSyncDb(boolean autoSyncDb) {
-        this.autoSyncDb = autoSyncDb;
-    }
-
-    private void trySyncCase(Case c) {
-        if (!autoSyncDb || !databaseManager.isConnected()) return;
-        try {
-            databaseManager.saveCase(c);
-        } catch (SQLException ignored) {
-        }
-    }
-
-    private void trySyncJudge(Judge j) {
-        if (!autoSyncDb || !databaseManager.isConnected()) return;
-        try {
-            databaseManager.saveJudge(j);
-        } catch (SQLException ignored) {
-        }
-    }
-
-    private void trySyncCourtroom(Courtroom cr) {
-        if (!autoSyncDb || !databaseManager.isConnected()) return;
-        try {
-            databaseManager.saveCourtroom(cr);
-        } catch (SQLException ignored) {
-        }
-    }
-
-    private void trySyncSchedule(Schedule s) {
-        if (!autoSyncDb || !databaseManager.isConnected()) return;
-        try {
-            databaseManager.saveSchedule(s);
-        } catch (SQLException ignored) {
-        }
     }
 }
