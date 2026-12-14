@@ -421,11 +421,15 @@ public final class DatabaseManager {
      */
     public int[] getMenuCounts() {
         String sql = "SELECT " +
-                "(SELECT COUNT(*) FROM cases) AS total_cases, " +
-                "(SELECT COUNT(*) FROM cases WHERE status = 'PENDING') AS pending_cases, " +
-                "(SELECT COUNT(*) FROM cases WHERE status IN ('SCHEDULED', 'RESCHEDULED')) AS scheduled_cases, " +
+                "c.total_cases, c.pending_cases, c.scheduled_cases, " +
                 "(SELECT COUNT(*) FROM judges) AS total_judges, " +
-                "(SELECT COUNT(*) FROM courtrooms) AS total_rooms;";
+                "(SELECT COUNT(*) FROM courtrooms) AS total_rooms " +
+                "FROM (" +
+                "SELECT COUNT(*) AS total_cases, " +
+                "COALESCE(SUM(CASE WHEN status = 'PENDING' THEN 1 ELSE 0 END), 0) AS pending_cases, " +
+                "COALESCE(SUM(CASE WHEN status IN ('SCHEDULED', 'RESCHEDULED') THEN 1 ELSE 0 END), 0) AS scheduled_cases " +
+                "FROM cases" +
+                ") c;";
         try (Connection conn = getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql);
                 ResultSet rs = ps.executeQuery()) {

@@ -70,6 +70,10 @@ public class Scheduler {
                     eligibleRooms.add(cr);
                 }
             }
+            if (!caseObj.requiresHighSecurity()) {
+                // Standard cases prefer standard rooms first to preserve high-security rooms for high-risk cases
+                eligibleRooms.sort(Comparator.comparing(Courtroom::isHighSecurity));
+            }
 
             int duration = caseObj.getDurationSlots();
             dateLoop:

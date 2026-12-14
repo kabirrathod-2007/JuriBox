@@ -37,6 +37,12 @@ if /I "%~1"=="--test" (
     echo [2/2] Running JuriBox integration test suite...
     echo.
     java -cp "bin;lib/*" -ea juribox.test.SimulatorTest
+    set RUN_STATUS=%ERRORLEVEL%
+    echo.
+    echo ============================================================
+    echo Application session finished.
+    echo ============================================================
+    exit /b %RUN_STATUS%
 ) else (
     echo [2/2] Launching JuriBox application...
     echo.

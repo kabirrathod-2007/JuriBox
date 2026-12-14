@@ -123,11 +123,11 @@ public abstract class Case implements Comparable<Case> {
     @Override
     public int compareTo(Case other) {
         Objects.requireNonNull(other, "Cannot compare to null Case.");
-        int priorityCmp = Integer.compare(other.priority.getWeight(), this.priority.getWeight());
-        if (priorityCmp != 0) return priorityCmp;
-
         int urgencyCmp = Double.compare(other.calculateUrgencyScore(), this.calculateUrgencyScore());
         if (urgencyCmp != 0) return urgencyCmp;
+
+        int priorityCmp = Integer.compare(other.priority.getWeight(), this.priority.getWeight());
+        if (priorityCmp != 0) return priorityCmp;
 
         int durationCmp = Integer.compare(this.durationSlots, other.durationSlots);
         if (durationCmp != 0) return durationCmp;

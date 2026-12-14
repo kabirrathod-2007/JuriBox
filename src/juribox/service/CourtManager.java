@@ -307,6 +307,19 @@ public class CourtManager {
         return cr;
     }
 
+    public Schedule getScheduleForCase(String caseId) {
+        if (caseId == null || caseId.trim().isEmpty()) {
+            return null;
+        }
+        String normalized = caseId.trim().toUpperCase();
+        for (Schedule s : schedules) {
+            if (s.getCaseId().equalsIgnoreCase(normalized)) {
+                return s;
+            }
+        }
+        return null;
+    }
+
     // --- Scheduling Operations ---
 
     public List<Schedule> schedulePendingCases() {
@@ -335,13 +348,7 @@ public class CourtManager {
             throw new SchedulingConflictException(
                     "Cannot reschedule closed case " + c.getCaseId() + " (status: " + c.getStatus() + ").");
         }
-        Schedule oldSchedule = null;
-        for (Schedule s : schedules) {
-            if (s.getCaseId().equalsIgnoreCase(c.getCaseId())) {
-                oldSchedule = s;
-                break;
-            }
-        }
+        Schedule oldSchedule = getScheduleForCase(c.getCaseId());
 
         if (oldSchedule == null) {
             throw new EntityNotFoundException("Cannot reschedule: No existing schedule found for Case " + caseId);
@@ -1171,5 +1178,26 @@ public class CourtManager {
             return null;
         }
         return databaseManager.getMenuCounts();
+    }
+
+    /**
+     * Returns [totalCases, pendingCases, scheduledCases, totalJudges, totalCourtrooms]
+     * from MySQL when reachable, or from in-memory state in a single pass without copying lists.
+     */
+    public int[] getMenuCounts() {
+        int[] dbCounts = getDatabaseMenuCounts();
+        if (dbCounts != null) {
+            return dbCounts;
+        }
+        int pending = 0;
+        int scheduled = 0;
+        for (Case c : cases) {
+            if (c.getStatus() == CaseStatus.PENDING) {
+                pending++;
+            } else if (c.isScheduled()) {
+                scheduled++;
+            }
+        }
+        return new int[]{cases.size(), pending, scheduled, judgeMap.size(), courtroomMap.size()};
     }
 }
