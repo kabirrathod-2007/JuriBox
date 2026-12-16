@@ -24,6 +24,11 @@ public class SimulatorTest {
         }
 
         CourtManager cm = new CourtManager("test_data");
+        List<String> dates = cm.getCourtDates();
+        assert dates.size() == 3 : "Expected 3 default court dates";
+        String day1 = dates.get(0);
+        String day2 = dates.get(1);
+        String day3 = dates.get(2);
 
         // 1. Seed demo data
         System.out.println("[TEST 1] Seeding demo cases, judges, courtrooms...");
@@ -49,9 +54,6 @@ public class SimulatorTest {
         System.out.println("-> PASSED: Zero conflicts detected.\n");
 
         // 4. Test Daily Schedule display
-        String day1 = cm.getCourtDates().get(0);
-        String day2 = cm.getCourtDates().get(1);
-        String day3 = cm.getCourtDates().get(2);
         System.out.println("[TEST 4] Formatting daily schedule for " + day1 + "...");
         String dailyView = cm.formatDailySchedule(day1);
         System.out.println(dailyView);
@@ -187,6 +189,219 @@ public class SimulatorTest {
             System.out.println("-> PASSED: Inter-thread communication verified successfully.\n");
         } catch (Exception e) {
             throw new RuntimeException("Inter-thread communication test failed: " + e.getMessage(), e);
+        }
+
+        // 13. Test Comparable natural ordering & Dynamic Court Dates validation
+        System.out.println("[TEST 13] Testing Comparable ordering and dynamic court dates...");
+        List<Case> sortedCases = new java.util.ArrayList<>(cm.getAllCases());
+        java.util.Collections.sort(sortedCases);
+        assert sortedCases.get(0).getPriority() == Priority.HIGH : "Highest priority case should sort first via Comparable";
+
+        List<Schedule> sortedSchedules = new java.util.ArrayList<>(cm.getDailySchedule(day1));
+        java.util.Collections.sort(sortedSchedules);
+        for (int i = 1; i < sortedSchedules.size(); i++) {
+            assert sortedSchedules.get(i - 1).compareTo(sortedSchedules.get(i)) <= 0 : "Schedules should sort chronologically";
+        }
+
+        boolean sundayRejected = false;
+        try {
+            cm.addCourtDate("2026-12-13"); // Sunday
+        } catch (IllegalArgumentException e) {
+            sundayRejected = true;
+        }
+        assert sundayRejected : "Sunday court date should be rejected";
+        System.out.println("-> PASSED: Comparable ordering and dynamic court date validation verified.\n");
+
+        // 14. Test SchedulingStrategy.ShortestDurationStrategy + PriorityQueue
+        System.out.println("[TEST 14] Testing ShortestDurationStrategy & PriorityQueue...");
+        CourtManager stratCm = new CourtManager("test_data");
+        stratCm.seedDemoData();
+        List<Schedule> sjfSchedules = stratCm.schedulePendingCases(new SchedulingStrategy.ShortestDurationStrategy());
+        assert sjfSchedules.size() == 6 : "All 6 cases should schedule under ShortestDurationStrategy";
+        assert sjfSchedules.get(0).getDurationSlots() == 1 : "Shortest duration (1 slot) case should be scheduled first";
+        System.out.println("-> PASSED: ShortestDurationStrategy scheduled 1-slot cases first.\n");
+
+        // 15. Test Full Case CRUD (Edit, Complete, Cancel, Delete) + Activity Log
+        System.out.println("[TEST 15] Testing Case CRUD lifecycle, Iterator slot release, and Activity Log...");
+        try {
+            stratCm.updateCaseDetails("C102", "NCDRC Express Refund Claim", Priority.HIGH);
+            assert stratCm.searchCase("C102").getPriority() == Priority.HIGH : "Priority should be updated to HIGH";
+            stratCm.completeCase("C101");
+            assert stratCm.searchCase("C101").getStatus() == CaseStatus.COMPLETED : "C101 should be COMPLETED";
+            stratCm.cancelCase("C104");
+            assert stratCm.searchCase("C104").getStatus() == CaseStatus.CANCELLED : "C104 should be CANCELLED";
+            assert stratCm.searchCase("C104").getAssignedScheduleId() == null : "Cancelled case should release schedule ID";
+            stratCm.deleteCase("C102");
+            assert stratCm.getAllCases().size() == 5 : "Expected 5 cases after deleting C102";
+            assert !stratCm.getRecentActivityLog().isEmpty() : "Activity log should record CRUD operations";
+            System.out.println("-> PASSED: Case CRUD, Iterator slot cleanup, and Activity Log verified.\n");
+        } catch (Exception e) {
+            throw new RuntimeException("Case CRUD test failed: " + e.getMessage(), e);
+        }
+
+        // 16. Test 2D Array Courtroom Timetable Matrix
+        System.out.println("[TEST 16] Testing 2D array courtroom timetable grid...");
+        String[][] matrix = cm.buildTimetableMatrix(day1);
+        assert matrix.length == cm.getAllCourtrooms().size() : "Matrix rows should match courtroom count";
+        assert matrix[0].length == CourtManager.MAX_DAILY_SLOTS : "Matrix columns should match MAX_DAILY_SLOTS";
+        String gridText = cm.formatTimetableGrid(day1);
+        assert gridText.contains("2D TIMETABLE MATRIX") && gridText.contains("[FREE]") : "Grid should render slots";
+        System.out.println("-> PASSED: 2D array timetable grid verified.\n");
+
+        // 17. Test Stream Search, Filter & Paginated PageResult<T>
+        System.out.println("[TEST 17] Testing Stream search, filtering, and generic PageResult pagination...");
+        PageResult<Case> page1 = cm.searchCases("", null, null, null, 1, 2);
+        assert page1.getItems().size() == 2 && page1.getTotalItems() == 6 && page1.getTotalPages() == 3 : "Page 1 should have 2 of 6 items";
+        assert page1.hasNext() && !page1.hasPrevious() : "Page 1 navigation flags incorrect";
+        PageResult<Case> filtered = cm.searchCases("Vikram", CaseType.CRIMINAL, Priority.HIGH, null, 1, 5);
+        assert filtered.getTotalItems() == 1 && filtered.getItems().get(0).getCaseId().equals("C103") : "Filtered search should match C103";
+        assert cm.getDistinctActiveCaseTypes().size() == 3 : "Should have 3 distinct case types";
+        System.out.println("-> PASSED: Stream search and PageResult<Case> pagination verified.\n");
+
+        // 18. Test CSV Export & Import (FileWriter / FileReader)
+        System.out.println("[TEST 18] Testing CSV export and import via FileWriter / FileReader...");
+        try {
+            cm.exportToCsv();
+            CourtManager csvCm = new CourtManager("test_data");
+            int loadedRecords = csvCm.importFromCsv();
+            assert loadedRecords >= 12 : "Expected judges + rooms + cases + schedules loaded from CSV";
+            assert csvCm.getAllCases().size() == 6 : "CSV reload should restore 6 cases";
+            assert csvCm.getAllJudges().size() == 3 : "CSV reload should restore 3 judges";
+            assert csvCm.getAllCourtrooms().size() == 3 : "CSV reload should restore 3 courtrooms";
+            System.out.println("-> PASSED: CSV FileWriter / FileReader round-trip verified.\n");
+        } catch (Exception e) {
+            throw new RuntimeException("CSV persistence test failed: " + e.getMessage(), e);
+        }
+
+        // 19. Test StreamTokenizer Bulk Case Import
+        System.out.println("[TEST 19] Testing StreamTokenizer bulk docket loader...");
+        try {
+            File batchFile = new File(testDir, "batch_cases.txt");
+            try (java.io.PrintWriter pw = new java.io.PrintWriter(new java.io.FileWriter(batchFile, java.nio.charset.StandardCharsets.UTF_8))) {
+                pw.println("# Sample bulk case script");
+                pw.println("C201 CIVIL \"ABC Corp vs XYZ Ltd\" HIGH 1 250000 true");
+                pw.println("CRIMINAL \"State vs Night Burglar\" MEDIUM 2 false true");
+                pw.println("C203 PROPERTY \"Plot 42 Boundary Dispute\" LOW 1 \"Sector 17\" false");
+            }
+            int importedCount = cm.importCasesWithTokenizer(batchFile.getPath());
+            assert importedCount == 3 : "Expected 3 cases imported via StreamTokenizer, got " + importedCount;
+            assert cm.searchCase("C201").getPriority() == Priority.HIGH : "C201 should be imported with HIGH priority";
+            assert cm.searchCase("C203").getCaseType() == CaseType.PROPERTY : "C203 should be PROPERTY";
+            System.out.println("-> PASSED: StreamTokenizer bulk import verified.\n");
+        } catch (Exception e) {
+            throw new RuntimeException("StreamTokenizer test failed: " + e.getMessage(), e);
+        }
+
+        // 20. Test Optimization Invariants (Non-throwing Conflict Check, Encapsulation, Null Guards)
+        System.out.println("[TEST 20] Testing non-throwing conflict check, unmodifiable views, and invariants...");
+        ConflictChecker checker = new ConflictChecker();
+        Judge civilJudge = cm.getAllJudges().get(0);
+        Courtroom stdRoom = cm.getAllCourtrooms().get(0);
+        Case crimCase = cm.getAllCases().stream()
+                .filter(c -> c.getCaseType() == CaseType.CRIMINAL && c.requiresHighSecurity())
+                .findFirst()
+                .orElseThrow();
+        assert !checker.isAssignmentValid(crimCase, civilJudge, stdRoom, day1, 1, 1,
+                cm.getDailySchedule(day1), null, CourtManager.MAX_DAILY_SLOTS)
+                : "isAssignmentValid should return false on specialization/security violation without throwing";
+
+        boolean immutableSlotsEnforced = false;
+        try {
+            civilJudge.getAvailableSlotsForDate(day1).add(99);
+        } catch (UnsupportedOperationException e) {
+            immutableSlotsEnforced = true;
+        }
+        assert immutableSlotsEnforced : "Judge slot sets must be unmodifiable";
+
+        boolean scheduleValidationEnforced = false;
+        try {
+            Schedule temp = new Schedule("SCH-999", "C101", "J01", "CR01", day1, 1, 1);
+            temp.setStartSlot(0);
+        } catch (IllegalArgumentException e) {
+            scheduleValidationEnforced = true;
+        }
+        assert scheduleValidationEnforced : "Schedule setters should reject non-positive slots";
+
+        boolean nullSearchHandled = false;
+        try {
+            cm.searchCase(null);
+        } catch (juribox.exception.CourtSchedulingException.EntityNotFoundException e) {
+            nullSearchHandled = true;
+        }
+        assert nullSearchHandled : "Null caseId search should throw EntityNotFoundException";
+
+        int datesBeforeFailedResched = cm.getCourtDates().size();
+        try {
+            cm.rescheduleCase("C103", "2026-12-21", 1, "J02", "CR01");
+            throw new RuntimeException("Expected security conflict on reschedule");
+        } catch (SchedulingConflictException expected) {
+            assert cm.getCourtDates().size() == datesBeforeFailedResched
+                    : "Failed reschedule should roll back newly added court date";
+        } catch (juribox.exception.CourtSchedulingException.EntityNotFoundException e) {
+            throw new RuntimeException(e);
+        }
+
+        boolean closedReschedBlocked = false;
+        try {
+            cm.completeCase("C105");
+            cm.rescheduleCase("C105", day1, 5, null, null);
+        } catch (SchedulingConflictException expected) {
+            closedReschedBlocked = true;
+        } catch (juribox.exception.CourtSchedulingException.EntityNotFoundException e) {
+            throw new RuntimeException(e);
+        }
+        assert closedReschedBlocked : "Completed case should not be reschedulable";
+        System.out.println("-> PASSED: Non-throwing conflict check, immutability, and invariant guards verified.\n");
+
+        // 21. Test Menu Count Aggregation
+        System.out.println("[TEST 21] Testing menu count aggregation...");
+        try {
+            CourtManager countCm = new CourtManager("test_data");
+            countCm.seedDemoData();
+            countCm.schedulePendingCases();
+            int[] menuCounts = countCm.getMenuCounts();
+            assert menuCounts.length == 5 && menuCounts[0] == 6 && menuCounts[1] == 0
+                    && menuCounts[2] == 6 && menuCounts[3] == 3 && menuCounts[4] == 3
+                    : "getMenuCounts should return [6, 0, 6, 3, 3] after full schedule";
+            countCm.completeCase("C101");
+            countCm.cancelCase("C102");
+            int[] updatedCounts = countCm.getMenuCounts();
+            assert updatedCounts[0] == 6 && updatedCounts[1] == 0 && updatedCounts[2] == 4
+                    : "getMenuCounts should exclude completed and cancelled cases from scheduled count";
+            System.out.println("-> PASSED: Menu count aggregation verified.\n");
+        } catch (Exception e) {
+            throw new RuntimeException("Menu count test failed: " + e.getMessage(), e);
+        }
+
+        // 22. Test Weighted Urgency Ordering & High-Security Room Preservation
+        System.out.println("[TEST 22] Testing weighted urgency ordering and high-security room preservation...");
+        try {
+            Case mediumCustodyViolent = new CriminalCase("C901", "Custody Violent Trial", Priority.MEDIUM, 1, true, true);
+            Case highRoutineCivil = new CivilCase("C902", "Routine High Civil Claim", Priority.HIGH, 1, 5_000, false);
+            assert mediumCustodyViolent.calculateUrgencyScore() > highRoutineCivil.calculateUrgencyScore()
+                    : "Custodial violent criminal case (3.2) should exceed routine high civil case (3.0)";
+            assert mediumCustodyViolent.compareTo(highRoutineCivil) < 0
+                    : "Higher polymorphic urgency score should sort ahead in UrgencyFirstStrategy";
+
+            CourtManager weightCm = new CourtManager("test_data");
+            weightCm.addJudge(new Judge("J91", "Hon. Civil Judge", CaseType.CIVIL));
+            weightCm.addJudge(new Judge("J92", "Hon. Crim Judge", CaseType.CRIMINAL));
+            weightCm.addCourtroom(new Courtroom("CR00", "Early High-Security Room", true));
+            weightCm.addCourtroom(new Courtroom("CR99", "Standard Bench", false));
+            weightCm.addCase(highRoutineCivil);
+            weightCm.addCase(mediumCustodyViolent);
+
+            List<Schedule> weightedSchedules = weightCm.schedulePendingCases();
+            assert weightedSchedules.size() == 2 : "Both cases should be scheduled";
+            assert weightedSchedules.get(0).getCaseId().equals("C901")
+                    : "Higher urgency score C901 should be scheduled before C902";
+            assert weightCm.getScheduleForCase("C902").getCourtroomId().equals("CR99")
+                    : "Standard case C902 should prefer standard room CR99 over high-security CR00";
+            assert weightCm.getScheduleForCase("C901").getCourtroomId().equals("CR00")
+                    : "High-security case C901 should receive CR00";
+            System.out.println("-> PASSED: Weighted urgency ordering and high-security room preservation verified.\n");
+        } catch (Exception e) {
+            throw new RuntimeException("Scheduling weight test failed: " + e.getMessage(), e);
         }
 
         // Clean up test directory files

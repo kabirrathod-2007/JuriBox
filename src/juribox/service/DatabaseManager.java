@@ -3,6 +3,7 @@ package juribox.service;
 import juribox.model.*;
 import juribox.model.Case.*;
 
+import java.io.*;
 import java.sql.*;
 import java.util.*;
 
@@ -10,20 +11,79 @@ import java.util.*;
   Module: Relational Persistence Engine & MySQL JDBC Connectivity
   Member: Lakshit
   Date: 20 November 2026 - 21 November 2026
-  Topic: MySQL JDBC (Driver, PreparedStatement, ResultSet, Batch Transactions)
+  Topic: MySQL JDBC (Driver, PreparedStatement, ResultSet, Batch Transactions, db.properties)
  */
 public final class DatabaseManager {
-    // [Lakshit - 20 Nov 2026] Topic: Standard MySQL JDBC Connection Configuration
-    private static final String DB_URL = "jdbc:mysql://localhost:3306/juribox_db?createDatabaseIfNotExist=true";
-    private static final String DB_USER = "root";
-    private static final String DB_PASSWORD = "2601";
+    private static final String DEFAULT_DB_URL =
+            "jdbc:mysql://localhost:3306/juribox_db?createDatabaseIfNotExist=true&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC";
+    private static final String DEFAULT_DB_USER = "root";
+    private static final String DEFAULT_DB_PASSWORD = "your_password";
+
+    private final String dbUrl;
+    private final String dbUser;
+    private final String dbPassword;
+    private volatile boolean dbReachable;
 
     public DatabaseManager(String dataDirectory) {
+        File dir = new File(dataDirectory);
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+
+        Properties props = loadOrCreateProperties(new File(dir, "db.properties"));
+        this.dbUrl = resolveSetting("JURIBOX_DB_URL", props, "db.url", DEFAULT_DB_URL);
+        this.dbUser = resolveSetting("JURIBOX_DB_USER", props, "db.user", DEFAULT_DB_USER);
+        this.dbPassword = resolveSetting("JURIBOX_DB_PASSWORD", props, "db.password", DEFAULT_DB_PASSWORD);
+
         initializeSchema();
     }
 
+    private Properties loadOrCreateProperties(File propFile) {
+        Properties props = new Properties();
+        if (propFile.exists()) {
+            try (FileInputStream fis = new FileInputStream(propFile)) {
+                props.load(fis);
+            } catch (IOException e) {
+                System.err.println("[CONFIG WARNING] Could not read " + propFile.getPath() + ": " + e.getMessage());
+            }
+        } else {
+            props.setProperty("db.url", DEFAULT_DB_URL);
+            props.setProperty("db.user", DEFAULT_DB_USER);
+            props.setProperty("db.password", DEFAULT_DB_PASSWORD);
+            try (FileOutputStream fos = new FileOutputStream(propFile)) {
+                props.store(fos, "JuriBox MySQL Database Configuration");
+            } catch (IOException ignored) {
+            }
+        }
+        return props;
+    }
+
+    private static String resolveSetting(String envKey, Properties props, String propKey, String fallback) {
+        String envVal = System.getenv(envKey);
+        if (envVal != null && !envVal.trim().isEmpty()) {
+            return envVal.trim();
+        }
+        String propVal = props.getProperty(propKey);
+        return (propVal != null && !propVal.trim().isEmpty()) ? propVal.trim() : fallback;
+    }
+
     public Connection getConnection() throws SQLException {
-        return DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
+        Connection conn = DriverManager.getConnection(dbUrl, dbUser, dbPassword);
+        dbReachable = true;
+        return conn;
+    }
+
+    public boolean isConnected() {
+        return dbReachable;
+    }
+
+    public boolean testConnection() {
+        try (Connection conn = getConnection()) {
+            return conn != null && !conn.isClosed();
+        } catch (SQLException e) {
+            dbReachable = false;
+            return false;
+        }
     }
 
     private void initializeSchema() {
@@ -81,7 +141,9 @@ public final class DatabaseManager {
             ensureColumnExists(conn, "courtrooms", "jurisdiction_zone", "VARCHAR(50) DEFAULT 'Central'");
             ensureColumnExists(conn, "courtrooms", "higher_bench", "INT DEFAULT 0");
         } catch (SQLException e) {
+            dbReachable = false;
             System.err.println("[JDBC NOTICE] MySQL connection pending (" + e.getMessage() + ")");
+            System.err.println("[JDBC TIP] Update 'data/db.properties' or set JURIBOX_DB_PASSWORD to enable MySQL sync.");
         }
     }
 
@@ -97,6 +159,12 @@ public final class DatabaseManager {
     }
 
     public void saveCase(Case c) throws SQLException {
+        try (Connection conn = getConnection()) {
+            saveCase(conn, c);
+        }
+    }
+
+    private void saveCase(Connection conn, Case c) throws SQLException {
         String sql;
         if (c instanceof CivilCase) {
             sql = "REPLACE INTO cases (" +
@@ -108,17 +176,14 @@ public final class DatabaseManager {
                     "case_id, title, case_type, priority, duration_slots, required_specialization, " +
                     "status, assigned_schedule_id, jurisdiction_zone, preferred_date, in_custody, violent_offense" +
                     ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
-        } else { // PropertyCase
+        } else {
             sql = "REPLACE INTO cases (" +
                     "case_id, title, case_type, priority, duration_slots, required_specialization, " +
                     "status, assigned_schedule_id, jurisdiction_zone, preferred_date, property_location, injunction_requested" +
                     ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
         }
 
-        try (Connection conn = getConnection();
-                PreparedStatement ps = conn.prepareStatement(sql)) {
-
-            // Common Case attributes (Slots 1 - 10)
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, c.getCaseId());
             ps.setString(2, c.getTitle());
             ps.setString(3, c.getCaseType().name());
@@ -130,7 +195,6 @@ public final class DatabaseManager {
             ps.setString(9, c.getJurisdictionZone());
             ps.setString(10, c.getPreferredDate());
 
-            // Type-specific attributes (Slots 11 & 12)
             if (c instanceof CivilCase) {
                 CivilCase civil = (CivilCase) c;
                 ps.setDouble(11, civil.getDisputeAmount());
@@ -150,9 +214,14 @@ public final class DatabaseManager {
     }
 
     public void saveJudge(Judge judge) throws SQLException {
+        try (Connection conn = getConnection()) {
+            saveJudge(conn, judge);
+        }
+    }
+
+    private void saveJudge(Connection conn, Judge judge) throws SQLException {
         String sql = "REPLACE INTO judges (judge_id, name, specialization) VALUES (?, ?, ?);";
-        try (Connection conn = getConnection();
-                PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, judge.getJudgeId());
             ps.setString(2, judge.getName());
             ps.setString(3, judge.getSpecialization().name());
@@ -161,9 +230,14 @@ public final class DatabaseManager {
     }
 
     public void saveCourtroom(Courtroom cr) throws SQLException {
+        try (Connection conn = getConnection()) {
+            saveCourtroom(conn, cr);
+        }
+    }
+
+    private void saveCourtroom(Connection conn, Courtroom cr) throws SQLException {
         String sql = "REPLACE INTO courtrooms (courtroom_id, room_name, high_security, jurisdiction_zone, higher_bench) VALUES (?, ?, ?, ?, ?);";
-        try (Connection conn = getConnection();
-                PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, cr.getCourtroomId());
             ps.setString(2, cr.getRoomName());
             ps.setInt(3, cr.isHighSecurity() ? 1 : 0);
@@ -174,11 +248,15 @@ public final class DatabaseManager {
     }
 
     public void saveSchedule(Schedule s) throws SQLException {
+        try (Connection conn = getConnection()) {
+            saveSchedule(conn, s);
+        }
+    }
+
+    private void saveSchedule(Connection conn, Schedule s) throws SQLException {
         String sql = "REPLACE INTO schedules (schedule_id, case_id, judge_id, courtroom_id, hearing_date, start_slot, duration_slots) "
-                +
-                "VALUES (?, ?, ?, ?, ?, ?, ?);";
-        try (Connection conn = getConnection();
-                PreparedStatement ps = conn.prepareStatement(sql)) {
+                + "VALUES (?, ?, ?, ?, ?, ?, ?);";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, s.getScheduleId());
             ps.setString(2, s.getCaseId());
             ps.setString(3, s.getJudgeId());
@@ -309,12 +387,33 @@ public final class DatabaseManager {
         }
     }
 
-    public void deleteCase(String caseId) throws SQLException {
-        String sql = "DELETE FROM cases WHERE case_id = ?;";
+    public void deleteSchedulesByCaseId(String caseId) throws SQLException {
+        String sql = "DELETE FROM schedules WHERE case_id = ?;";
         try (Connection conn = getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, caseId);
             ps.executeUpdate();
+        }
+    }
+
+    public void deleteCase(String caseId) throws SQLException {
+        String deleteSchedSql = "DELETE FROM schedules WHERE case_id = ?;";
+        String deleteCaseSql = "DELETE FROM cases WHERE case_id = ?;";
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement ps1 = conn.prepareStatement(deleteSchedSql);
+                 PreparedStatement ps2 = conn.prepareStatement(deleteCaseSql)) {
+                ps1.setString(1, caseId);
+                ps1.executeUpdate();
+                ps2.setString(1, caseId);
+                ps2.executeUpdate();
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
+            }
         }
     }
 
@@ -326,13 +425,13 @@ public final class DatabaseManager {
             conn.setAutoCommit(false);
             try {
                 for (Judge j : judges)
-                    saveJudge(j);
+                    saveJudge(conn, j);
                 for (Courtroom cr : courtrooms)
-                    saveCourtroom(cr);
+                    saveCourtroom(conn, cr);
                 for (Case c : cases)
-                    saveCase(c);
+                    saveCase(conn, c);
                 for (Schedule s : schedules)
-                    saveSchedule(s);
+                    saveSchedule(conn, s);
                 conn.commit();
             } catch (SQLException e) {
                 conn.rollback();
@@ -349,11 +448,15 @@ public final class DatabaseManager {
      */
     public int[] getMenuCounts() {
         String sql = "SELECT " +
-                "(SELECT COUNT(*) FROM cases) AS total_cases, " +
-                "(SELECT COUNT(*) FROM cases WHERE status = 'PENDING') AS pending_cases, " +
-                "(SELECT COUNT(*) FROM cases WHERE status IN ('SCHEDULED', 'RESCHEDULED')) AS scheduled_cases, " +
+                "c.total_cases, c.pending_cases, c.scheduled_cases, " +
                 "(SELECT COUNT(*) FROM judges) AS total_judges, " +
-                "(SELECT COUNT(*) FROM courtrooms) AS total_rooms;";
+                "(SELECT COUNT(*) FROM courtrooms) AS total_rooms " +
+                "FROM (" +
+                "SELECT COUNT(*) AS total_cases, " +
+                "COALESCE(SUM(CASE WHEN status = 'PENDING' THEN 1 ELSE 0 END), 0) AS pending_cases, " +
+                "COALESCE(SUM(CASE WHEN status IN ('SCHEDULED', 'RESCHEDULED') THEN 1 ELSE 0 END), 0) AS scheduled_cases " +
+                "FROM cases" +
+                ") c;";
         try (Connection conn = getConnection();
                 PreparedStatement ps = conn.prepareStatement(sql);
                 ResultSet rs = ps.executeQuery()) {
@@ -367,6 +470,7 @@ public final class DatabaseManager {
                 };
             }
         } catch (SQLException ignored) {
+            dbReachable = false;
         }
         return null;
     }

@@ -1,6 +1,5 @@
 package juribox.service;
 
-import juribox.exception.CourtSchedulingException.SchedulingConflictException;
 import juribox.model.*;
 import juribox.model.Case.*;
 
@@ -30,27 +29,34 @@ public class Scheduler {
                                               List<Schedule> existingSchedules,
                                               List<String> courtDates,
                                               int maxDailySlots) {
+        return schedulePendingCases(cases, judgeMap, courtroomMap, existingSchedules, courtDates,
+                maxDailySlots, new SchedulingStrategy.UrgencyFirstStrategy());
+    }
+
+    public List<Schedule> schedulePendingCases(List<Case> cases,
+                                              Map<String, Judge> judgeMap,
+                                              Map<String, Courtroom> courtroomMap,
+                                              List<Schedule> existingSchedules,
+                                              List<String> courtDates,
+                                              int maxDailySlots,
+                                              SchedulingStrategy strategy) {
+        SchedulingStrategy activeStrategy = (strategy != null)
+                ? strategy
+                : new SchedulingStrategy.UrgencyFirstStrategy();
         List<Schedule> newlyScheduled = new ArrayList<>();
 
-        // 1. Collect pending cases
-        List<Case> pendingCases = new ArrayList<>();
+        // 1. Enqueue pending cases into a PriorityQueue ordered by the active SchedulingStrategy
+        PriorityQueue<Case> pendingQueue = new PriorityQueue<>(activeStrategy.getCaseComparator());
         for (Case c : cases) {
             if (c.getStatus() == CaseStatus.PENDING) {
-                pendingCases.add(c);
+                pendingQueue.offer(c);
             }
         }
-        if (pendingCases.isEmpty()) return newlyScheduled;
+        if (pendingQueue.isEmpty()) return newlyScheduled;
 
-        // 2. Sort by Dynamic Urgency Score (Polymorphism + Human Liberty), Priority Tier, SJF Duration, and ID
-        Comparator<Case> priorityComparator = Comparator
-                .comparingDouble(Case::calculateUrgencyScore).reversed()
-                .thenComparing((Case c) -> c.getPriority().getWeight(), Comparator.reverseOrder())
-                .thenComparingInt(Case::getDurationSlots)
-                .thenComparing(Case::getCaseId);
-        pendingCases.sort(priorityComparator);
-
-        // 3. Search and allocate slots
-        for (Case caseObj : pendingCases) {
+        // 2. Poll cases in priority order and allocate earliest conflict-free slots
+        while (!pendingQueue.isEmpty()) {
+            Case caseObj = pendingQueue.poll();
             List<Judge> eligibleJudges = new ArrayList<>();
             for (Judge j : judgeMap.values()) {
                 if (j.getSpecialization() == caseObj.getRequiredSpecialization()) {
@@ -72,10 +78,15 @@ public class Scheduler {
                     eligibleRooms.add(cr);
                 }
             }
-            // Prefer exact territorial/bench match first, then balance workload (fewest booked slots)
-            eligibleRooms.sort(Comparator
-                    .comparing((Courtroom cr) -> (caseZone != null && cr.getJurisdictionZone().equalsIgnoreCase(caseZone)) ? 0 : 1)
-                    .thenComparingInt(Courtroom::getTotalBookedSlotsCount));
+            // Prefer exact zone match -> preserve high-security rooms for high-risk cases -> balance workload
+            Comparator<Courtroom> roomComparator = Comparator
+                    .comparing((Courtroom cr) -> (caseZone != null && !caseZone.equalsIgnoreCase("ANY")
+                            && cr.getJurisdictionZone().equalsIgnoreCase(caseZone)) ? 0 : 1);
+            if (!caseObj.requiresHighSecurity()) {
+                roomComparator = roomComparator.thenComparing(Courtroom::isHighSecurity);
+            }
+            roomComparator = roomComparator.thenComparingInt(Courtroom::getTotalBookedSlotsCount);
+            eligibleRooms.sort(roomComparator);
 
             // Optimize date order: try case's preferred hearing date first, then remaining courtDates
             List<String> datesToTry = new ArrayList<>();
@@ -88,19 +99,15 @@ public class Scheduler {
                 }
             }
 
+            int duration = caseObj.getDurationSlots();
             dateLoop:
             for (String date : datesToTry) {
                 for (Judge judge : eligibleJudges) {
                     for (Courtroom room : eligibleRooms) {
-                        int duration = caseObj.getDurationSlots();
-
                         for (int startSlot = 1; startSlot <= (maxDailySlots - duration + 1); startSlot++) {
-                            try {
-                                conflictChecker.validateAssignment(
-                                        caseObj, judge, room, date, startSlot, duration,
-                                        existingSchedules, null, maxDailySlots
-                                );
-
+                            if (conflictChecker.isAssignmentValid(
+                                    caseObj, judge, room, date, startSlot, duration,
+                                    existingSchedules, null, maxDailySlots)) {
                                 String scheduleId = "SCH-" + (++scheduleIdCounter);
                                 Schedule schedule = new Schedule(scheduleId, caseObj.getCaseId(),
                                         judge.getJudgeId(), room.getCourtroomId(), date, startSlot, duration);
@@ -113,8 +120,6 @@ public class Scheduler {
                                 existingSchedules.add(schedule);
                                 newlyScheduled.add(schedule);
                                 break dateLoop;
-                            } catch (SchedulingConflictException ignored) {
-                                // Try next slot
                             }
                         }
                     }

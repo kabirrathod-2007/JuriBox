@@ -27,8 +27,13 @@ public abstract class SchedulableResource {
     }
 
     public void setAvailability(String date, Set<Integer> slots) {
-        availableSlots.put(date, new TreeSet<>(slots));
-        bookedSlots.putIfAbsent(date, new TreeSet<>());
+        if (date == null || date.trim().isEmpty()) {
+            throw new IllegalArgumentException("Date cannot be null or empty.");
+        }
+        Objects.requireNonNull(slots, "Slots cannot be null.");
+        String normalizedDate = date.trim();
+        availableSlots.put(normalizedDate, new TreeSet<>(slots));
+        bookedSlots.putIfAbsent(normalizedDate, new TreeSet<>());
     }
 
     public void setDefaultAvailability(String date, int maxSlots) {
@@ -40,19 +45,27 @@ public abstract class SchedulableResource {
     }
 
     public Set<Integer> getAvailableSlotsForDate(String date) {
-        return availableSlots.getOrDefault(date, Collections.emptySet());
+        if (date == null) return Collections.emptySet();
+        Set<Integer> slots = availableSlots.get(date.trim());
+        return slots != null ? Collections.unmodifiableSet(slots) : Collections.emptySet();
     }
 
     public Set<Integer> getBookedSlotsForDate(String date) {
-        return bookedSlots.getOrDefault(date, Collections.emptySet());
+        if (date == null) return Collections.emptySet();
+        Set<Integer> slots = bookedSlots.get(date.trim());
+        return slots != null ? Collections.unmodifiableSet(slots) : Collections.emptySet();
     }
 
     public boolean isAvailable(String date, int startSlot, int duration) {
-        Set<Integer> workingSlots = availableSlots.get(date);
+        if (date == null || startSlot < 1 || duration <= 0) {
+            return false;
+        }
+        String normalizedDate = date.trim();
+        Set<Integer> workingSlots = availableSlots.get(normalizedDate);
         if (workingSlots == null) {
             return false;
         }
-        Set<Integer> booked = bookedSlots.getOrDefault(date, Collections.emptySet());
+        Set<Integer> booked = bookedSlots.getOrDefault(normalizedDate, Collections.emptySet());
 
         for (int s = startSlot; s < startSlot + duration; s++) {
             if (!workingSlots.contains(s) || booked.contains(s)) {
@@ -63,24 +76,33 @@ public abstract class SchedulableResource {
     }
 
     public void bookSlots(String date, int startSlot, int duration, String scheduleId) {
-        bookedSlots.putIfAbsent(date, new TreeSet<>());
-        Set<Integer> booked = bookedSlots.get(date);
+        if (date == null || date.trim().isEmpty() || startSlot < 1 || duration <= 0) {
+            throw new IllegalArgumentException("Invalid booking slot parameters.");
+        }
+        String normalizedDate = date.trim();
+        bookedSlots.putIfAbsent(normalizedDate, new TreeSet<>());
+        Set<Integer> booked = bookedSlots.get(normalizedDate);
         for (int s = startSlot; s < startSlot + duration; s++) {
             booked.add(s);
         }
-        if (!assignedScheduleIds.contains(scheduleId)) {
+        if (scheduleId != null && !scheduleId.trim().isEmpty() && !assignedScheduleIds.contains(scheduleId)) {
             assignedScheduleIds.add(scheduleId);
         }
     }
 
     public void releaseSlots(String date, int startSlot, int duration, String scheduleId) {
-        Set<Integer> booked = bookedSlots.get(date);
+        if (date == null || startSlot < 1 || duration <= 0) {
+            return;
+        }
+        Set<Integer> booked = bookedSlots.get(date.trim());
         if (booked != null) {
             for (int s = startSlot; s < startSlot + duration; s++) {
                 booked.remove(s);
             }
         }
-        assignedScheduleIds.remove(scheduleId);
+        if (scheduleId != null) {
+            assignedScheduleIds.remove(scheduleId);
+        }
     }
 
     public int getTotalBookedSlotsCount() {
@@ -92,10 +114,10 @@ public abstract class SchedulableResource {
     }
 
     public Map<String, Set<Integer>> getAllAvailableSlots() {
-        return availableSlots;
+        return Collections.unmodifiableMap(availableSlots);
     }
 
     public Map<String, Set<Integer>> getAllBookedSlots() {
-        return bookedSlots;
+        return Collections.unmodifiableMap(bookedSlots);
     }
 }
