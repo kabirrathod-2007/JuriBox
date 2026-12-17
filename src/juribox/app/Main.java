@@ -33,14 +33,11 @@ public class Main {
             System.out.println(Y + "[JDBC OFFLINE] Running with local file/CSV persistence." + R);
         }
 
-        System.out.println(BC + "Startup Data Source: 1. Load Demo Data  |  2. Load Saved (MySQL/CSV)  |  3. Empty" + R);
-        System.out.print(BC + "> Choose startup mode (1-3, default 1): " + R);
+        System.out.println(BC + "Startup Data Source: 1. Load Saved (MySQL/CSV)  |  2. Empty" + R);
+        System.out.print(BC + "> Choose startup mode (1-2, default 1): " + R);
         if (!scanner.hasNextLine()) return;
         String initChoice = scanner.nextLine().trim();
         if (initChoice.isEmpty() || "1".equals(initChoice)) {
-            courtManager.seedDemoData();
-            System.out.println(G + "[OK] Demo dataset loaded (3 Judges, 3 Rooms, 6 Cases)." + R);
-        } else if ("2".equals(initChoice)) {
             try {
                 courtManager.loadData();
                 System.out.printf(G + "[OK] Loaded %d case(s), %d judge(s), %d courtroom(s).%s%n",
@@ -50,7 +47,11 @@ public class Main {
                 System.out.println(RD + "[WARN] Could not load saved data: " + e.getMessage() + R);
             }
         } else {
-            System.out.println(D + "[OK] Starting with empty docket." + R);
+            if (!"2".equals(initChoice)) {
+                System.out.println(Y + "[WARN] Invalid option '" + initChoice + "'. Starting with empty docket." + R);
+            } else {
+                System.out.println(D + "[OK] Starting with empty docket." + R);
+            }
         }
 
         // [Lakshit - 21 Nov 2026] Interactive 13-Option Command Dispatcher Loop
