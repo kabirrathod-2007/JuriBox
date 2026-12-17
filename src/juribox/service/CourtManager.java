@@ -66,7 +66,7 @@ public class CourtManager {
     }
 
     private void initializeDefaultCourtDates(int count) {
-        LocalDate cursor = LocalDate.now().plusDays(1);
+        LocalDate cursor = LocalDate.now().plusDays(3);
         while (courtDates.size() < count) {
             if (cursor.getDayOfWeek() != DayOfWeek.SUNDAY) {
                 courtDates.add(cursor.toString());
@@ -124,7 +124,14 @@ public class CourtManager {
     }
 
     public String getDefaultCourtDate() {
-        return courtDates.isEmpty() ? LocalDate.now().plusDays(1).toString() : courtDates.get(0);
+        if (!courtDates.isEmpty()) {
+            return courtDates.get(0);
+        }
+        LocalDate fallback = LocalDate.now().plusDays(3);
+        while (fallback.getDayOfWeek() == DayOfWeek.SUNDAY) {
+            fallback = fallback.plusDays(1);
+        }
+        return fallback.toString();
     }
 
     // --- Case Management ---
@@ -327,15 +334,33 @@ public class CourtManager {
     }
 
     public List<Schedule> schedulePendingCases(SchedulingStrategy strategy) {
+        if (!hasSchedulablePendingCase()) {
+            return Collections.emptyList();
+        }
+
+        // Skip any date that already has a schedule; advance +1 working day until an unscheduled day is available
+        List<String> openDates = new ArrayList<>();
+        for (String d : courtDates) {
+            if (!hasScheduleOnDate(d)) {
+                openDates.add(d);
+            }
+        }
+        while (openDates.isEmpty()) {
+            String nextDate = extendNextWorkingDate();
+            if (!hasScheduleOnDate(nextDate)) {
+                openDates.add(nextDate);
+            }
+        }
+
         List<Schedule> totalNewlyScheduled = new ArrayList<>(scheduler.schedulePendingCases(
-                cases, judgeMap, courtroomMap, schedules, courtDates, MAX_DAILY_SLOTS, strategy));
+                cases, judgeMap, courtroomMap, schedules, openDates, MAX_DAILY_SLOTS, strategy));
 
         int overflowDaysAdded = 0;
         while (overflowDaysAdded < 14 && hasSchedulablePendingCase()) {
-            extendNextWorkingDate();
+            String nextDate = extendNextWorkingDate();
             overflowDaysAdded++;
             List<Schedule> batch = scheduler.schedulePendingCases(
-                    cases, judgeMap, courtroomMap, schedules, courtDates, MAX_DAILY_SLOTS, strategy);
+                    cases, judgeMap, courtroomMap, schedules, Collections.singletonList(nextDate), MAX_DAILY_SLOTS, strategy);
             if (batch.isEmpty()) {
                 break;
             }
@@ -362,14 +387,25 @@ public class CourtManager {
         return false;
     }
 
-    private void extendNextWorkingDate() {
+    private boolean hasScheduleOnDate(String date) {
+        for (Schedule s : schedules) {
+            if (s.getDate().equals(date)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String extendNextWorkingDate() {
         LocalDate next = courtDates.isEmpty()
-                ? LocalDate.now().plusDays(1)
+                ? LocalDate.now().plusDays(3)
                 : LocalDate.parse(courtDates.get(courtDates.size() - 1)).plusDays(1);
         while (next.getDayOfWeek() == DayOfWeek.SUNDAY) {
             next = next.plusDays(1);
         }
-        addCourtDate(next.toString());
+        String nextStr = next.toString();
+        addCourtDate(nextStr);
+        return nextStr;
     }
 
     /**
